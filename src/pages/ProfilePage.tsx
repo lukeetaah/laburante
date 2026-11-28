@@ -29,6 +29,7 @@ import {
   type PublicDigitalCardData,
 } from '@/lib/digital-card'
 import { downloadDigitalCardAsPdf } from '@/lib/card-pdf'
+import { notifyAccountReadinessChanged } from '@/lib/account-readiness'
 
 function PublicContactIcon({ type }: { type: string }) {
   if (type === 'linkedin') {
@@ -995,7 +996,9 @@ export default function ProfilePage() {
           onClose={() => {
             setWhatsAppVerifyOpen(false)
             if (slug) void fetchProfileBySlug(decodeURIComponent(slug).trim())
-            void fetchMyProfile()
+            void fetchMyProfile().then(() => {
+              notifyAccountReadinessChanged()
+            })
           }}
           profileId={profile.id}
           phone={

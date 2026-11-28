@@ -17,6 +17,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useNotificationStore } from '@/stores/notification-store'
 import { useOperationalSettings } from '@/lib/operational-settings'
 import { generateWhatsAppVerificationMessage } from '@/lib/whatsapp-reference'
+import { notifyAccountReadinessChanged } from '@/lib/account-readiness'
 
 interface WhatsAppVerificationModalProps {
   isOpen: boolean
@@ -58,7 +59,10 @@ export default function WhatsAppVerificationModal({
     requestWhatsAppVerification(profileId, profileName, slug, phone).then((res) => {
       setInitLoading(false)
       if (res.error) setError(res.error)
-      if (res.code) setVerificationCode(res.code)
+      if (res.code) {
+        setVerificationCode(res.code)
+        notifyAccountReadinessChanged()
+      }
       if (res.requestId) setRequestId(res.requestId)
       if (res.alreadyPending) setIsAlreadyPending(true)
     }).catch(() => {
@@ -97,7 +101,10 @@ export default function WhatsAppVerificationModal({
       clearTimeout(timeoutId)
       setInitLoading(false)
       if (res.error) setError(res.error)
-      if (res.code) setVerificationCode(res.code)
+      if (res.code) {
+        setVerificationCode(res.code)
+        notifyAccountReadinessChanged()
+      }
       if (res.requestId) setRequestId(res.requestId)
       if (res.alreadyPending) setIsAlreadyPending(true)
     }).catch(() => {
@@ -128,6 +135,7 @@ export default function WhatsAppVerificationModal({
       const req = all.find((r) => r.id === requestId || r.profile_id === profileId)
       if (req?.status === 'aprobado') {
         await fetchMyProfile()
+        notifyAccountReadinessChanged()
         setStep('success')
       }
     }, 4000)
@@ -171,6 +179,7 @@ export default function WhatsAppVerificationModal({
     setChecking(false)
     if (req?.status === 'aprobado') {
       await fetchMyProfile()
+      notifyAccountReadinessChanged()
       setStep('success')
     } else {
       setError('Aún estamos aguardando la recepción del mensaje en nuestra línea oficial. Si ya lo enviaste, la aprobación manual puede tomar unos momentos.')

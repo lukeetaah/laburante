@@ -1,118 +1,66 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowRight, QrCode, Sparkles, UserCheck, X } from 'lucide-react'
+import { ArrowRight, QrCode, ShieldCheck, Sparkles, UserCheck, X } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth-store'
-import { useProfileStore, type ProfileWithDetails } from '@/stores/profile-store'
-import { isCompanyAccount } from '@/lib/account'
-import { fetchDigitalCardConfig } from '@/lib/digital-card'
-import { normalizeProfileIntent } from '@/lib/profile-publication'
+import { useAccountReadiness } from '@/hooks/useAccountReadiness'
+import WhatsAppVerificationModal from '@/components/profile/WhatsAppVerificationModal'
 
 const HIDDEN_ROUTES = ['/crear-perfil', '/mi-tarjeta', '/ingresar', '/registrar', '/admin', '/empresa']
 
-function isProfileIncomplete(profile: ProfileWithDetails): boolean {
-  const intent = normalizeProfileIntent(profile.intent)
-  const isSeeker = intent === 'buscar'
-
-  const hasBio = Boolean(profile.bio?.trim())
-  const hasSkills = Boolean(
-    (profile.skills && profile.skills.length > 0) || (profile.services && profile.services.length > 0)
-  )
-  const hasLocation = Boolean(profile.provincia?.trim() && profile.localidad?.trim())
-  const hasContact = Boolean(
-    profile.contact_methods &&
-      profile.contact_methods.some((c) => Boolean(c && c.value && String(c.value).trim().length > 0))
-  )
-
-  return !hasBio || (!isSeeker && !hasSkills) || !hasLocation || !hasContact
-}
-
 function getDismissKey(userId: string): string {
-  return `laburante:feature-banner-dismissed:v1:${userId}`
+  return `laburante:readiness-banner-dismissed:v2:${userId}`
 }
 
 export default function FeatureAndProfileBanner() {
-  const { user, loading: authLoading, isAdmin } = useAuthStore()
-  const { myProfile, fetchMyProfile } = useProfileStore()
+  const { user } = useAuthStore()
   const location = useLocation()
+  const readiness = useAccountReadiness()
 
-  const [ready, setReady] = useState(false)
-  const [hasCard, setHasCard] = useState(false)
   const [dismissed, setDismissed] = useState(false)
+  const [waModalOpen, setWaModalOpen] = useState(false)
 
   useEffect(() => {
-    let active = true
-
-    if (authLoading) return
-    if (!user || isAdmin) {
-      setReady(false)
+    if (!user?.id) {
+      setDismissed(false)
       return
     }
-
     try {
-      if (window.localStorage.getItem(getDismissKey(user.id)) === '1') {
-        setDismissed(true)
-        setReady(false)
-        return
-      }
+      setDismissed(window.sessionStorage.getItem(getDismissKey(user.id)) === '1')
     } catch {
-      // Ignorar errores de almacenamiento
+      setDismissed(false)
     }
+  }, [user?.id])
 
-    setDismissed(false)
-
-    const loadState = async () => {
-      const profile = myProfile || (await fetchMyProfile())
-      if (!active) return
-
-      if (isCompanyAccount(user, profile)) {
-        setReady(false)
-        return
-      }
-
-      if (profile?.id) {
-        const card = await fetchDigitalCardConfig(profile.id)
-        if (!active) return
-        setHasCard(Boolean(card))
-      } else {
-        setHasCard(false)
-      }
-
-      setReady(true)
-    }
-
-    void loadState()
-
-    return () => {
-      active = false
-    }
-  }, [authLoading, user, isAdmin, myProfile, fetchMyProfile])
-
-  if (!ready || dismissed || !user) return null
+  if (!user || !readiness.applicable || readiness.loading || readiness.error || readiness.isReady) {
+    return null
+  }
+  if (dismissed) return null
   if (HIDDEN_ROUTES.some((prefix) => location.pathname.startsWith(prefix))) return null
-
-  const incomplete = myProfile ? isProfileIncomplete(myProfile) : true
-
-  // Si el perfil ya está completo y ya configuró su tarjeta, no hace falta mostrar el aviso
-  if (myProfile && !incomplete && hasCard) return null
 
   const handleDismiss = () => {
     setDismissed(true)
     try {
-      window.localStorage.setItem(getDismissKey(user.id), '1')
+      window.sessionStorage.setItem(getDismissKey(user.id), '1')
     } catch {
       // Ignorar errores de almacenamiento
     }
   }
 
+  const percentValue = readiness.percentage ?? 0
+  const profilePaused = readiness.hasProfile && readiness.profileStatus !== 'activo'
+
   // Caso 1: Cuenta creada sin perfil publicado todavía
-  if (!myProfile) {
+  if (!readiness.hasProfile || !readiness.profile) {
     return (
       <div className="border-b border-amber-200 bg-amber-50/90 text-amber-950">
         <div className="container py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-start sm:items-center gap-2.5">
             <UserCheck size={18} className="text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
             <p className="leading-relaxed">
-              <strong>¡Completá tu perfil en LABURANTE!</strong> Todavía no publicaste tu perfil. Completalo en 2 minutos para aparecer en las búsquedas y activar gratis tu nueva <strong>Tarjeta Digital con QR</strong>.
+              <span className="inline-flex items-center px-2 py-0.5 mr-2 rounded-full bg-amber-200/80 text-amber-950 font-bold text-[11px]">
+                {percentValue}%
+              </span>
+              <strong>Prepará tu perfil en LABURANTE:</strong> cargá tus datos, verificá tu WhatsApp y publicá tu tarjeta LABURANTE para que puedan contactarte.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -120,7 +68,7 @@ export default function FeatureAndProfileBanner() {
               to="/crear-perfil"
               className="btn-dark inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-heading font-bold text-xs whitespace-nowrap"
             >
-              <span>Completar mi perfil</span>
+              <span>Crear mi perfil</span>
               <ArrowRight size={13} />
             </Link>
             <button
@@ -137,34 +85,78 @@ export default function FeatureAndProfileBanner() {
     )
   }
 
-  // Caso 2: Perfil incompleto (invitación a completarlo + novedad de Tarjeta Digital)
-  if (incomplete) {
-    return (
+  const pendingItems: string[] = []
+  if (!readiness.whatsappVerified) {
+    pendingItems.push(
+      readiness.whatsappStatus === 'in_progress'
+        ? 'confirmar tu WhatsApp (en proceso)'
+        : 'verificar tu WhatsApp'
+    )
+  }
+  if (!readiness.cardPublished) {
+    pendingItems.push(
+      readiness.cardStatus === 'in_preparation'
+        ? 'publicar tu tarjeta LABURANTE (en preparación)'
+        : 'crear y publicar tu tarjeta LABURANTE'
+    )
+  }
+
+  return (
+    <>
       <div className="border-b border-amber-200 bg-gradient-to-r from-amber-50 via-amber-50/80 to-indigo-50/70 text-[var(--color-laburante-text)]">
         <div className="container py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
           <div className="flex items-start sm:items-center gap-2.5">
             <Sparkles size={18} className="text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
             <p className="leading-relaxed">
-              <strong>Tu perfil todavía está incompleto</strong> — completalo para mejorar tu visibilidad. Además, sumamos la nueva <strong>Tarjeta Digital con QR</strong> para que compartas tu trabajo si querés.
+              <span className="inline-flex items-center px-2 py-0.5 mr-2 rounded-full bg-amber-200/80 text-amber-950 font-bold text-[11px]">
+                {percentValue}% · {readiness.completedCount}/2
+              </span>
+              <strong>Prepará tu perfil para recibir contactos:</strong> te falta {pendingItems.join(' y ')}.
             </p>
           </div>
+
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Link
-              to="/crear-perfil"
-              className="btn-dark inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-heading font-bold text-xs whitespace-nowrap"
-            >
-              <span>Completar mi perfil</span>
-              <ArrowRight size={13} />
-            </Link>
-            {!hasCard && (
+            {!readiness.whatsappVerified && (
+              readiness.whatsappPhone ? (
+                <button
+                  type="button"
+                  onClick={() => setWaModalOpen(true)}
+                  className="btn-dark inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-heading font-bold text-xs whitespace-nowrap cursor-pointer"
+                >
+                  <ShieldCheck size={13} />
+                  <span>
+                    {readiness.whatsappStatus === 'in_progress'
+                      ? 'Ver estado de WhatsApp'
+                      : 'Verificar WhatsApp'}
+                  </span>
+                </button>
+              ) : (
+                <Link
+                  to="/crear-perfil"
+                  className="btn-dark inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-heading font-bold text-xs whitespace-nowrap"
+                >
+                  <ShieldCheck size={13} />
+                  <span>Cargar WhatsApp</span>
+                </Link>
+              )
+            )}
+
+            {!readiness.cardPublished && (
               <Link
-                to="/mi-tarjeta"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-900 font-heading font-bold text-xs whitespace-nowrap transition-colors"
+                to={profilePaused && readiness.cardStatus === 'in_preparation' ? '/crear-perfil' : '/mi-tarjeta'}
+                className={`${
+                  readiness.whatsappVerified ? 'btn-dark' : 'border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-900'
+                } inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-heading font-bold text-xs whitespace-nowrap transition-colors`}
               >
-                <QrCode size={13} className="text-indigo-600" />
-                <span>Configurar tarjeta</span>
+                <QrCode size={13} />
+                <span>
+                  {readiness.cardStatus === 'in_preparation'
+                    ? 'Continuar y publicar tarjeta'
+                    : 'Crear mi tarjeta'}
+                </span>
               </Link>
             )}
+
             <button
               type="button"
               onClick={handleDismiss}
@@ -176,36 +168,18 @@ export default function FeatureAndProfileBanner() {
           </div>
         </div>
       </div>
-    )
-  }
 
-  // Caso 3: Perfil completo, pero todavía no configuró su Tarjeta Digital (opt-in)
-  return (
-    <div className="border-b border-indigo-200 bg-indigo-50/80 text-indigo-950">
-      <div className="container py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-        <div className="flex items-start sm:items-center gap-2.5">
-          <QrCode size={18} className="text-indigo-600 shrink-0 mt-0.5 sm:mt-0" />
-          <p className="leading-relaxed">
-            <strong>¡Novedad en LABURANTE!</strong> Ya podés activar gratis tu <strong>Tarjeta Digital con QR</strong> (<span className="font-semibold">laburante.ar/t/{myProfile.slug}</span>) y descargarla en PDF. Vos elegís si querés usarla y qué datos mostrar.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Link
-            to="/mi-tarjeta"
-            className="btn-dark inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-heading font-bold text-xs whitespace-nowrap"
-          >
-            <span>Configurar mi tarjeta</span>
-            <ArrowRight size={13} />
-          </Link>
-          <button
-            type="button"
-            onClick={handleDismiss}
-            className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors cursor-pointer"
-          >
-            Ahora no
-          </button>
-        </div>
-      </div>
-    </div>
+      <WhatsAppVerificationModal
+        isOpen={waModalOpen}
+        onClose={() => {
+          setWaModalOpen(false)
+          void readiness.refresh()
+        }}
+        profileId={readiness.profile.id}
+        phone={readiness.whatsappPhone || ''}
+        profileName={readiness.profile.name}
+        profileSlug={readiness.profile.slug}
+      />
+    </>
   )
 }

@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import type { ProfileWithDetails } from '@/stores/profile-store'
 import { resolveProfilePhotoUrl } from '@/lib/profile-assets'
+import { notifyAccountReadinessChanged } from '@/lib/account-readiness'
 
 export interface DigitalCardConfig {
   enabled?: boolean
@@ -207,9 +208,12 @@ export function generateClientCardKey(): string {
 }
 
 /**
- * Obtiene la configuración de tarjeta digital persistida en Supabase.
+ * Obtiene la configuración de tarjeta digital persistida en Supabase distinguiendo
+ * entre tarjeta inexistente (data: null, error: null) y error de lectura (error !== null).
  */
-export async function fetchDigitalCardConfig(profileId: string): Promise<{ card_key: string; config: DigitalCardConfig } | null> {
+export async function fetchDigitalCardConfigResult(
+  profileId: string
+): Promise<{ data: { card_key: string; config: DigitalCardConfig } | null; error: string | null }> {
   try {
     const { data, error } = await (supabase.from('profile_cards') as any)
       .select('card_key, config')
@@ -218,19 +222,30 @@ export async function fetchDigitalCardConfig(profileId: string): Promise<{ card_
 
     if (error) {
       console.warn('No se pudo leer profile_cards desde Supabase:', error.message)
-      return null
+      return { data: null, error: error.message || 'No se pudo consultar el estado de tu tarjeta.' }
     }
 
-    if (!data) return null
+    if (!data) return { data: null, error: null }
 
     return {
-      card_key: data.card_key,
-      config: data.config as DigitalCardConfig,
+      data: {
+        card_key: data.card_key,
+        config: data.config as DigitalCardConfig,
+      },
+      error: null,
     }
-  } catch (err) {
+  } catch (err: any) {
     console.warn('Excepción al consultar profile_cards:', err)
-    return null
+    return { data: null, error: err?.message || 'Error de conexión al consultar tu tarjeta.' }
   }
+}
+
+/**
+ * Obtiene la configuración de tarjeta digital persistida en Supabase.
+ */
+export async function fetchDigitalCardConfig(profileId: string): Promise<{ card_key: string; config: DigitalCardConfig } | null> {
+  const result = await fetchDigitalCardConfigResult(profileId)
+  return result.data
 }
 
 /**
@@ -258,6 +273,7 @@ export async function saveDigitalCardConfig(
       }
 
       if (data?.card_key) {
+        notifyAccountReadinessChanged()
         return { card_key: data.card_key, error: null }
       }
     }
@@ -274,6 +290,7 @@ export async function saveDigitalCardConfig(
       return { card_key: cleanExistingKey, error: `Error al guardar en Supabase: ${error.message}` }
     }
 
+    notifyAccountReadinessChanged()
     return { card_key: data?.card_key || cleanExistingKey, error: null }
   } catch (err: any) {
     return { card_key: existingKey || '', error: err.message || 'Error inesperado al persistir en Supabase.' }

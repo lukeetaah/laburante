@@ -85,8 +85,32 @@ export default function WelcomeModal() {
             ¿Qué tenés que hacer ahora?
           </div>
           <p className="text-xs text-[var(--color-laburante-text-secondary)] leading-relaxed">
-            {isCompany ? <>Tu cuenta Empresa ya está activa. El próximo paso es <strong>buscar LABURANTEs, guardar perfiles y proponer entrevistas o contrataciones</strong>. La orden de compra y el alta de proveedor las gestiona tu empresa.</> : <>Para que personas de tu zona puedan encontrarte y enviarte pedidos de presupuesto, el paso siguiente es <strong>publicar tu perfil de servicios</strong>. Además, vas a poder activar gratis tu <strong>Tarjeta Digital con código QR</strong> si querés compartir tu contacto.</>}
+            {isCompany ? (
+              <>Tu cuenta Empresa ya está activa. El próximo paso es <strong>buscar LABURANTEs, guardar perfiles y proponer entrevistas o contrataciones</strong>. La orden de compra y el alta de proveedor las gestiona tu empresa.</>
+            ) : (
+              <>Para que personas de tu zona puedan encontrarte y contactarte con confianza, completá estos dos pasos:</>
+            )}
           </p>
+          {!isCompany && (
+            <ol className="space-y-1.5 text-xs text-[var(--color-laburante-text)] pt-1">
+              <li className="flex items-start gap-2">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-100 text-[var(--color-laburante-indigo)] font-bold text-[11px] shrink-0">
+                  1
+                </span>
+                <span>
+                  <strong>Verificá tu WhatsApp:</strong> confirmá tu número para que te contacten directo.
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-100 text-[var(--color-laburante-indigo)] font-bold text-[11px] shrink-0">
+                  2
+                </span>
+                <span>
+                  <strong>Creá y publicá tu tarjeta LABURANTE:</strong> armá tu tarjeta digital con enlace y QR para compartirla.
+                </span>
+              </li>
+            </ol>
+          )}
           <div className="pt-2 border-t border-[var(--color-laburante-border)]/70 text-[11px] text-[var(--color-laburante-text-muted)] space-y-1">
             <p className="font-semibold text-[var(--color-laburante-text-secondary)]">
               Datos ya precargados de tu registro:

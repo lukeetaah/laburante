@@ -30,6 +30,7 @@ import CancelJobModal from '@/components/jobs/CancelJobModal'
 import RecommendationModal from '@/components/profile/RecommendationModal'
 import ReportModal from '@/components/profile/ReportModal'
 import OutcomeModal from '@/components/jobs/OutcomeModal'
+import AccountReadinessCard from '@/components/profile/AccountReadinessCard'
 import type { JobRequestStatus } from '@/lib/database.types'
 import { supabase } from '@/lib/supabase'
 import { useNotificationStore } from '@/stores/notification-store'
@@ -406,6 +407,8 @@ export default function OrdersDashboard() {
 
   return (
     <div className="container mx-auto min-w-0 max-w-4xl space-y-8 py-8 md:py-12">
+      {!companyAccount && <AccountReadinessCard hideWhenReady compact />}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0">

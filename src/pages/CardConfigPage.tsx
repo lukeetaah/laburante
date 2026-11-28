@@ -858,9 +858,22 @@ export default function CardConfigPage() {
               </button>
 
               {saveSuccess && (
-                <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-center font-semibold">
-                  ✓ Configuración guardada exitosamente en Supabase.
-                </p>
+                <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center space-y-1">
+                  <p className="font-semibold">
+                    {config?.enabled !== false && myProfile.status === 'activo'
+                      ? '✓ Tu tarjeta LABURANTE fue guardada y publicada.'
+                      : '✓ Tu tarjeta se guardó en preparación.'}
+                  </p>
+                  {!myProfile.whatsapp_verified && (
+                    <p className="text-[11px] text-emerald-700">
+                      Recordá verificar tu WhatsApp desde{' '}
+                      <Link to={`/p/${myProfile.slug}`} className="underline font-semibold">
+                        tu perfil
+                      </Link>{' '}
+                      para completar la puesta a punto al 100%.
+                    </p>
+                  )}
+                </div>
               )}
 
               {saveError && (
