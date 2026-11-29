@@ -21,6 +21,7 @@ import {
   Eye,
   Sliders,
   ExternalLink,
+  BarChart3,
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth-store'
 import { useProfileStore } from '@/stores/profile-store'
@@ -30,10 +31,12 @@ import {
   detectAvailableCardFields,
   getDefaultDigitalCardConfig,
   fetchDigitalCardConfig,
+  fetchMyDigitalCardStats,
   saveDigitalCardConfig,
   getCanonicalCardUrl,
   getCardWhatsAppShareUrl,
   type DigitalCardConfig,
+  type DigitalCardStats,
 } from '@/lib/digital-card'
 import { downloadQrAsPng, downloadQrAsSvg } from '@/lib/qr-service'
 import { downloadDigitalCardAsPdf } from '@/lib/card-pdf'
@@ -53,6 +56,7 @@ export default function CardConfigPage() {
   const [cardKey, setCardKey] = useState<string>('')
   const [config, setConfig] = useState<DigitalCardConfig | null>(null)
   const [resolvedPhotoUrl, setResolvedPhotoUrl] = useState<string | null>(null)
+  const [cardStats, setCardStats] = useState<DigitalCardStats | null>(null)
 
   // Feedback states
   const [copiedLink, setCopiedLink] = useState(false)
@@ -96,6 +100,10 @@ export default function CardConfigPage() {
         if (existingCard) {
           setCardKey(existingCard.card_key)
           setConfig(existingCard.config)
+          const statsRes = await fetchMyDigitalCardStats()
+          if (active && statsRes.data) {
+            setCardStats(statsRes.data)
+          }
         } else {
           // Si nunca guardó, generar configuración por defecto sin asignar slug como card_key
           const defaultConfig = getDefaultDigitalCardConfig(currentProf)
@@ -973,6 +981,67 @@ export default function CardConfigPage() {
                 showQr={true}
               />
             </div>
+
+            {/* Compact Card Views Statistics */}
+            {cardKey && cardStats && (
+              <div className="rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-laburante-text-muted)] flex items-center gap-1.5">
+                    <BarChart3 size={14} className="text-[var(--color-laburante-indigo)]" />
+                    Visualizaciones de tu tarjeta
+                  </span>
+                  <span className="text-[11px] text-[var(--color-laburante-text-muted)]">
+                    Solo aperturas reales
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface-alt)]/50 p-2.5 text-center">
+                    <p className="font-heading text-lg font-extrabold text-[var(--color-laburante-text)]">
+                      {cardStats.total_views}
+                    </p>
+                    <p className="text-[10px] font-medium text-[var(--color-laburante-text-muted)]">Totales</p>
+                  </div>
+                  <div className="rounded-xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface-alt)]/50 p-2.5 text-center">
+                    <p className="font-heading text-lg font-extrabold text-[var(--color-laburante-indigo)]">
+                      {cardStats.views_last_30_days}
+                    </p>
+                    <p className="text-[10px] font-medium text-[var(--color-laburante-text-muted)]">Últimos 30 días</p>
+                  </div>
+                  <div className="rounded-xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface-alt)]/50 p-2.5 text-center">
+                    <p className="font-heading text-lg font-extrabold text-emerald-700">
+                      {cardStats.views_last_7_days}
+                    </p>
+                    <p className="text-[10px] font-medium text-[var(--color-laburante-text-muted)]">Últimos 7 días</p>
+                  </div>
+                </div>
+
+                {cardStats.daily.length > 0 ? (
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-semibold text-[var(--color-laburante-text-muted)]">
+                      Actividad reciente por día
+                    </p>
+                    <div className="flex items-end gap-1 h-10 pt-1">
+                      {(() => {
+                        const maxViews = Math.max(...cardStats.daily.map((d) => d.views), 1)
+                        return cardStats.daily.map((point) => (
+                          <div
+                            key={point.date}
+                            title={`${point.date}: ${point.views} ${point.views === 1 ? 'visualización' : 'visualizaciones'}`}
+                            className="flex-1 rounded-t bg-[var(--color-laburante-indigo)]/80 hover:bg-[var(--color-laburante-indigo)] transition-colors min-w-[6px]"
+                            style={{ height: `${Math.max(15, Math.round((point.views / maxViews) * 100))}%` }}
+                          />
+                        ))
+                      })()}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[var(--color-laburante-text-muted)]">
+                    Todavía no se registraron visualizaciones externas. Compartí tu enlace o QR para empezar a medir movimiento.
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Sharing & QR Download Hub */}
             <div className="rounded-3xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-5 shadow-xs space-y-4">

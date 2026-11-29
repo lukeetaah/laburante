@@ -2,6 +2,9 @@ import { supabase } from '@/lib/supabase'
 import type { ProfileWithDetails } from '@/stores/profile-store'
 import { resolveProfilePhotoUrl } from '@/lib/profile-assets'
 import { notifyAccountReadinessChanged } from '@/lib/account-readiness'
+import { getCanonicalCardUrl, shouldShowProfileCardQr } from './digital-card-rules'
+
+export { getCanonicalCardUrl, shouldShowProfileCardQr }
 
 export interface DigitalCardConfig {
   enabled?: boolean
@@ -306,9 +309,6 @@ export async function fetchPublicDigitalCard(identifier: string): Promise<Public
   const cleanId = identifier.trim().toLowerCase()
 
   try {
-    const { data: sessionData } = await supabase.auth.getSession()
-    const isAuthenticated = Boolean(sessionData?.session?.user)
-
     // 1. Invocar la RPC get_public_digital_card con principio de mínimo privilegio
     const { data, error } = await (supabase.rpc as any)('get_public_digital_card', {
       p_identifier: cleanId,
@@ -318,7 +318,7 @@ export async function fetchPublicDigitalCard(identifier: string): Promise<Public
       // Resolver photo_url pública o firmada
       const resolvedPhoto = data.photo_url ? await resolveProfilePhotoUrl(data.photo_url) : null
       const rawContacts = Array.isArray(data.contacts) ? data.contacts : []
-      const contactsLocked = !isAuthenticated || Boolean(data.contacts_locked)
+      const contactsLocked = Boolean(data.contacts_locked)
       const hasContacts = Boolean(data.has_contacts) || rawContacts.length > 0
 
       return {
@@ -385,6 +385,7 @@ async function fallbackFetchPublicDigitalCard(identifier: string): Promise<Publi
     }
 
     if (!profileRow || !cardRow) return null
+    if (profileRow.intent === 'buscar') return null
 
     const config: DigitalCardConfig = cardRow.config || getDefaultDigitalCardConfig(profileRow)
     if (config.enabled === false) return null
@@ -408,26 +409,23 @@ async function fallbackFetchPublicDigitalCard(identifier: string): Promise<Publi
       services = svData || []
     }
 
-    // Obtener contactos públicos autorizados solo si el usuario está autenticado
-    const { data: sessionData } = await supabase.auth.getSession()
-    const isAuthenticated = Boolean(sessionData?.session?.user)
-    let contacts: any[] = []
-    if (isAuthenticated) {
-      const { data: cData } = await (supabase.from('contact_methods') as any)
-        .select('type, value')
-        .eq('profile_id', profileRow.id)
+    // Obtener contactos autorizados tanto en config como con is_public = true en public_profile_contacts
+    const { data: cData } = await (supabase.from('public_profile_contacts') as any)
+      .select('type, value, is_public')
+      .eq('profile_id', profileRow.id)
+      .eq('is_public', true)
 
-      contacts = (cData || []).filter((c: any) => {
-        if (c.type === 'whatsapp') return config.show_whatsapp
-        if (c.type === 'telefono') return config.show_phone
-        if (c.type === 'email') return config.show_email
-        if (c.type === 'web') return config.show_web
-        if (c.type === 'instagram') return config.show_instagram
-        if (c.type === 'linkedin') return config.show_linkedin
-        if (c.type === 'portfolio') return config.show_portfolio
-        return false
-      })
-    }
+    const contacts = (cData || []).filter((c: any) => {
+      if (c.is_public !== true) return false
+      if (c.type === 'whatsapp') return config.show_whatsapp
+      if (c.type === 'telefono') return config.show_phone
+      if (c.type === 'email') return config.show_email
+      if (c.type === 'web') return config.show_web
+      if (c.type === 'instagram') return config.show_instagram
+      if (c.type === 'linkedin') return config.show_linkedin
+      if (c.type === 'portfolio') return config.show_portfolio
+      return false
+    })
 
     const resolvedPhoto = config.show_photo && profileRow.photo_url
       ? await resolveProfilePhotoUrl(profileRow.photo_url)
@@ -451,21 +449,13 @@ async function fallbackFetchPublicDigitalCard(identifier: string): Promise<Publi
       skills,
       services,
       contacts,
-      contacts_locked: !isAuthenticated,
+      contacts_locked: false,
       has_contacts: contacts.length > 0,
     }
   } catch (e) {
     console.warn('Fallback public card fetch failed:', e)
     return null
   }
-}
-
-/**
- * Devuelve la URL canónica y permanente de la tarjeta digital.
- */
-export function getCanonicalCardUrl(identifier: string): string {
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://laburante.ar'
-  return `${origin}/t/${encodeURIComponent(identifier)}`
 }
 
 /**
@@ -489,4 +479,180 @@ export function getCardWhatsAppShareUrl(name: string, profession: string | null 
 
   const message = lines.join('\n')
   return `https://wa.me/?text=${encodeURIComponent(message)}`
+}
+
+export interface DigitalCardDailyViewPoint {
+  date: string
+  views: number
+}
+
+export interface DigitalCardStats {
+  total_views: number
+  views_last_30_days: number
+  views_last_7_days: number
+  daily: DigitalCardDailyViewPoint[]
+}
+
+export interface AdminDigitalCardTopProfile {
+  profile_id: string
+  name: string
+  slug: string
+  card_key: string | null
+  total_views: number
+  views_last_30_days: number
+}
+
+export interface AdminDigitalCardProfileStats {
+  profile_id: string
+  total_views: number
+  views_last_30_days: number
+}
+
+export interface AdminDigitalCardStats {
+  total_views: number
+  views_last_30_days: number
+  cards_with_views: number
+  top_profiles: AdminDigitalCardTopProfile[]
+  by_profile: AdminDigitalCardProfileStats[]
+}
+
+/**
+ * Obtiene en una única llamada por lote las referencias públicas mínimas (profile_id, card_key)
+ * para mostrar códigos QR en resultados de búsqueda sin exponer configuraciones privadas.
+ */
+export async function fetchPublicDigitalCardKeysByProfileIds(
+  profileIds: string[]
+): Promise<Map<string, string>> {
+  const uniqueIds = Array.from(new Set(profileIds.filter(Boolean)))
+  const result = new Map<string, string>()
+  if (!uniqueIds.length) return result
+
+  try {
+    const { data, error } = await (supabase.rpc as any)('get_public_digital_card_keys', {
+      p_profile_ids: uniqueIds.slice(0, 200),
+    })
+
+    if (error || !Array.isArray(data)) {
+      return result
+    }
+
+    for (const row of data) {
+      if (row?.profile_id && row?.card_key) {
+        result.set(String(row.profile_id), String(row.card_key))
+      }
+    }
+  } catch {
+    // Degradación silenciosa: la búsqueda sigue funcionando sin QR si la RPC no está disponible
+  }
+
+  return result
+}
+
+const CARD_VIEW_STORAGE_PREFIX = 'laburante:card-view:'
+
+function getOrCreateEphemeralViewerToken(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    const key = 'laburante:card-viewer-session'
+    let token = window.sessionStorage.getItem(key)
+    if (!token) {
+      token = typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+      window.sessionStorage.setItem(key, token)
+    }
+    return token
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Registra una visualización real de la tarjeta digital pública a través de la Edge Function
+ * controlada, con deduplicación local por sesión y servidor por ventana temporal.
+ */
+export async function recordDigitalCardView(identifier: string, cardKey?: string): Promise<boolean> {
+  const cleanId = (cardKey || identifier || '').trim().toLowerCase()
+  if (!cleanId || typeof window === 'undefined') return false
+
+  try {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return false
+    }
+
+    const storageKey = `${CARD_VIEW_STORAGE_PREFIX}${cleanId}`
+    if (window.sessionStorage.getItem(storageKey)) {
+      return false
+    }
+
+    const viewerToken = getOrCreateEphemeralViewerToken()
+    const { data, error } = await supabase.functions.invoke('record-card-view', {
+      body: {
+        identifier: cleanId,
+        viewer_token: viewerToken,
+      },
+    })
+
+    if (!error) {
+      window.sessionStorage.setItem(storageKey, String(Date.now()))
+      return Boolean((data as any)?.recorded)
+    }
+  } catch {
+    // Nunca interrumpir la experiencia de lectura de la tarjeta si falla la telemetría
+  }
+
+  return false
+}
+
+/**
+ * Consulta las estadísticas agregadas de visualizaciones del trabajador autenticado (auth.uid()).
+ */
+export async function fetchMyDigitalCardStats(): Promise<{ data: DigitalCardStats | null; error: string | null }> {
+  try {
+    const { data, error } = await (supabase.rpc as any)('get_my_digital_card_stats')
+    if (error) {
+      return { data: null, error: error.message || 'No se pudieron consultar las visualizaciones.' }
+    }
+    return {
+      data: {
+        total_views: Number(data?.total_views || 0),
+        views_last_30_days: Number(data?.views_last_30_days || 0),
+        views_last_7_days: Number(data?.views_last_7_days || 0),
+        daily: Array.isArray(data?.daily)
+          ? data.daily.map((d: any) => ({ date: String(d.date), views: Number(d.views || 0) }))
+          : [],
+      },
+      error: null,
+    }
+  } catch (err: any) {
+    return { data: null, error: err?.message || 'No se pudieron consultar las visualizaciones.' }
+  }
+}
+
+/**
+ * Consulta las estadísticas agregadas globales de tarjetas digitales para el panel administrativo.
+ */
+export async function fetchAdminDigitalCardStats(
+  limit = 10
+): Promise<{ data: AdminDigitalCardStats | null; error: string | null }> {
+  try {
+    const { data, error } = await (supabase.rpc as any)('get_admin_digital_card_stats', {
+      p_limit: limit,
+    })
+    if (error) {
+      return { data: null, error: error.message || 'No se pudieron consultar las visualizaciones globales.' }
+    }
+    return {
+      data: {
+        total_views: Number(data?.total_views || 0),
+        views_last_30_days: Number(data?.views_last_30_days || 0),
+        cards_with_views: Number(data?.cards_with_views || 0),
+        top_profiles: Array.isArray(data?.top_profiles) ? data.top_profiles : [],
+        by_profile: Array.isArray(data?.by_profile) ? data.by_profile : [],
+      },
+      error: null,
+    }
+  } catch (err: any) {
+    return { data: null, error: err?.message || 'No se pudieron consultar las visualizaciones globales.' }
+  }
 }

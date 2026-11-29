@@ -2,31 +2,9 @@ import { jsPDF } from 'jspdf'
 import type { PublicDigitalCardData } from '@/lib/digital-card'
 import { formatModality, type WorkModality } from '@/lib/profile-format'
 import { generateQrPngDataUrl } from '@/lib/qr-service'
+import { getDigitalCardContactHref } from './digital-card-rules'
 
-export function getDigitalCardContactHref(type: string, value: string): string | undefined {
-  const clean = value.trim()
-  switch (type) {
-    case 'whatsapp': {
-      const digits = clean.replace(/\D/g, '')
-      return digits ? `https://wa.me/${digits}` : undefined
-    }
-    case 'telefono':
-      return `tel:${clean.replace(/[^\d+]/g, '')}`
-    case 'email':
-      return `mailto:${clean}`
-    case 'web':
-    case 'portfolio':
-      return /^https?:\/\//i.test(clean) ? clean : `https://${clean}`
-    case 'instagram': {
-      const handle = clean.replace(/^@/, '').trim()
-      return `https://instagram.com/${handle}`
-    }
-    case 'linkedin':
-      return /^https?:\/\//i.test(clean) ? clean : `https://linkedin.com/in/${clean}`
-    default:
-      return undefined
-  }
-}
+export { getDigitalCardContactHref }
 
 export function formatDigitalCardContactDisplay(type: string, value: string): string {
   const clean = value.trim()

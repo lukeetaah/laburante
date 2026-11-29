@@ -295,7 +295,7 @@ export default function DigitalCardView({
               </div>
             ) : activeContacts.length === 0 ? (
               <p className="text-xs text-[var(--color-laburante-text-muted)]">
-                Escaneá el QR o abrí el enlace para ver el perfil.
+                El profesional no publicó medios de contacto directos en esta tarjeta.
               </p>
             ) : (
               <div className="space-y-1.5">

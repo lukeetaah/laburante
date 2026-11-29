@@ -2,3 +2,27 @@ project_id = "gmctzgrzwagtsnfkdbte"
 
 [functions.admin-delete-account]
 verify_jwt = true
+
+[functions.admin-update-user-credentials]
+verify_jwt = true
+
+[functions.admin-user-activity]
+verify_jwt = true
+
+[functions.admin-profile-presence]
+verify_jwt = true
+
+[functions.admin-auth-resend]
+verify_jwt = true
+
+[functions.admin-reactivation-campaign]
+verify_jwt = true
+
+[functions.admin-security-audit]
+verify_jwt = true
+
+[functions.support-upload-attachment]
+verify_jwt = true
+
+[functions.record-card-view]
+verify_jwt = false

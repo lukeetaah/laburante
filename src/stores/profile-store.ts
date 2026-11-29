@@ -10,6 +10,7 @@ import { getOperationalSettings } from '@/lib/operational-settings'
 import { isProviderProfile, normalizeProfileIntent, type ProfileIntent } from '@/lib/profile-publication'
 import { resolveProfilePhotoUrl } from '@/lib/profile-assets'
 import { hasValidProfileLocation, normalizeProfileLocation } from '@/lib/profile-location'
+import { fetchPublicDigitalCardKeysByProfileIds } from '@/lib/digital-card'
 import {
   categoryWorkTerms,
   categorySearchTerms,
@@ -46,6 +47,7 @@ export interface ProfileWithDetails {
   hybrid_presencial_pct?: number | null
   hybrid_remoto_pct?: number | null
   status: 'activo' | 'oculto' | 'suspendido' | 'eliminado'
+  public_card_key?: string | null
   whatsapp_verified?: boolean
   whatsapp_verified_at?: string | null
   notify_whatsapp?: boolean
@@ -455,7 +457,7 @@ async function hydratePublicProfiles(rows: any[]): Promise<ProfileWithDetails[]>
   const profileIds = rows.map((row) => row.id).filter(Boolean)
   if (!profileIds.length) return []
 
-  const [{ data: authData }, [skillsResult, servicesResult, contactsResult, languagesResult, recommendationsResult, reputationResult]] = await Promise.all([
+  const [{ data: authData }, [skillsResult, servicesResult, contactsResult, languagesResult, recommendationsResult, reputationResult, cardKeysByProfile]] = await Promise.all([
     supabase.auth.getUser(),
     Promise.all([
       (supabase.from('public_profile_skills') as any).select('profile_id, name').in('profile_id', profileIds),
@@ -464,6 +466,7 @@ async function hydratePublicProfiles(rows: any[]): Promise<ProfileWithDetails[]>
       (supabase.from('public_profile_languages') as any).select('profile_id, language, level, is_public').in('profile_id', profileIds),
       (supabase.from('public_profile_recommendations') as any).select('id, to_profile_id, from_name, text, context, created_at, status, is_author, rating').in('to_profile_id', profileIds),
       (supabase.from('public_profile_reputation') as any).select('profile_id, average_rating, review_count').in('profile_id', profileIds),
+      fetchPublicDigitalCardKeysByProfileIds(profileIds),
     ]),
   ])
   const currentUserId = authData.user?.id || null
@@ -503,6 +506,7 @@ async function hydratePublicProfiles(rows: any[]): Promise<ProfileWithDetails[]>
     has_resume: Boolean(row.has_resume),
     whatsapp_verified: Boolean(row.whatsapp_verified),
     whatsapp_verified_at: null,
+    public_card_key: cardKeysByProfile.get(row.id) || null,
     created_at: '',
     review_average: Number(reputationByProfile.get(row.id)?.average_rating || 0),
     review_count: Number(reputationByProfile.get(row.id)?.review_count || 0),
@@ -526,10 +530,11 @@ async function hydrateSearchProfiles(rows: any[]): Promise<ProfileWithDetails[]>
   const profileIds = rows.map((row) => row.id).filter(Boolean)
   if (!profileIds.length) return []
 
-  const [skillsResult, servicesResult, reputationResult] = await Promise.all([
+  const [skillsResult, servicesResult, reputationResult, cardKeysByProfile] = await Promise.all([
     (supabase.from('public_profile_skills') as any).select('profile_id, name').in('profile_id', profileIds),
     (supabase.from('public_profile_services') as any).select('profile_id, title, description, precio_orientativo').in('profile_id', profileIds),
     (supabase.from('public_profile_reputation') as any).select('profile_id, average_rating, review_count').in('profile_id', profileIds),
+    fetchPublicDigitalCardKeysByProfileIds(profileIds),
   ])
 
   const byProfile = <T extends { profile_id?: string }>(items: T[] | null | undefined) => {
@@ -555,6 +560,7 @@ async function hydrateSearchProfiles(rows: any[]): Promise<ProfileWithDetails[]>
     has_resume: Boolean(row.has_resume),
     whatsapp_verified: Boolean(row.whatsapp_verified),
     whatsapp_verified_at: null,
+    public_card_key: cardKeysByProfile.get(row.id) || null,
     created_at: '',
     review_average: Number(reputationByProfile.get(row.id)?.average_rating || 0),
     review_count: Number(reputationByProfile.get(row.id)?.review_count || 0),

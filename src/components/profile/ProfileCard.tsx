@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MapPin, Briefcase } from 'lucide-react'
 import type { ProfileWithDetails } from '@/stores/profile-store'
 import { formatModality } from '@/lib/profile-format'
 import { formatProfileLocation } from '@/lib/profile-location'
 import { formatRating } from '@/lib/rating-format'
+import { getCanonicalCardUrl, shouldShowProfileCardQr } from '@/lib/digital-card'
+import { generateQrSvgString } from '@/lib/qr-service'
 import ReviewStars from './ReviewStars'
 
 interface ProfileCardProps {
@@ -11,8 +14,48 @@ interface ProfileCardProps {
 }
 
 export default function ProfileCard({ profile }: ProfileCardProps) {
+  const showQr = shouldShowProfileCardQr(profile)
+  const cardKey = profile.public_card_key?.trim() || ''
+  const [qrSvg, setQrSvg] = useState<string>('')
+
+  useEffect(() => {
+    let active = true
+    if (!showQr || !cardKey) {
+      setQrSvg('')
+      return
+    }
+
+    const cardUrl = getCanonicalCardUrl(cardKey)
+    generateQrSvgString(cardUrl, { margin: 2, width: 128 })
+      .then((svg) => {
+        if (active) setQrSvg(svg)
+      })
+      .catch(() => {
+        if (active) setQrSvg('')
+      })
+
+    return () => {
+      active = false
+    }
+  }, [showQr, cardKey])
+
   return (
     <article className="group relative rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-6 transition-all duration-200 hover:border-[var(--color-laburante-border-hover)] hover:shadow-md hover:-translate-y-0.5 flex flex-col justify-between">
+      {showQr && qrSvg && (
+        <Link
+          to={`/t/${encodeURIComponent(cardKey)}`}
+          aria-label={`Tarjeta digital de ${profile.name}`}
+          title={`Tarjeta digital de ${profile.name}`}
+          className="absolute top-4 right-4 z-10 flex h-[60px] w-[60px] items-center justify-center rounded-lg border border-slate-200 bg-white p-1 shadow-2xs transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-laburante-indigo)]"
+        >
+          <span
+            className="block h-full w-full [&>svg]:h-full [&>svg]:w-full"
+            dangerouslySetInnerHTML={{ __html: qrSvg }}
+            aria-hidden="true"
+          />
+          <span className="sr-only">Tarjeta digital de {profile.name}</span>
+        </Link>
+      )}
       <div>
         {/* Header: Name + Location */}
         <div className="flex items-start gap-4 mb-3">

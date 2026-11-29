@@ -20,6 +20,7 @@ import {
   fetchPublicDigitalCard,
   getCanonicalCardUrl,
   getCardWhatsAppShareUrl,
+  recordDigitalCardView,
   type PublicDigitalCardData,
 } from '@/lib/digital-card'
 import { downloadDigitalCardAsPdf } from '@/lib/card-pdf'
@@ -66,6 +67,32 @@ export default function DigitalCardPage() {
       active = false
     }
   }, [identifier, user?.id])
+
+  // Registrar visualización real solo cuando la tarjeta cargó y está visible
+  useEffect(() => {
+    if (!cardData || loading || notFound || !identifier) return
+
+    const tryRecord = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return false
+      }
+      void recordDigitalCardView(identifier, cardData.card_key)
+      return true
+    }
+
+    if (tryRecord()) return
+
+    const handleVisibility = () => {
+      if (tryRecord()) {
+        document.removeEventListener('visibilitychange', handleVisibility)
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [cardData, loading, notFound, identifier])
 
   // URL permanente canónica (/t/:slug)
   const canonicalUrl = cardData ? getCanonicalCardUrl(cardData.slug || cardData.card_key) : ''
@@ -123,7 +150,7 @@ export default function DigitalCardPage() {
   const handleDownloadCardPdf = async () => {
     if (!cardData || !canonicalUrl) return
     await downloadDigitalCardAsPdf(cardData, canonicalUrl, cardData.slug, {
-      contactsLocked: !user,
+      contactsLocked: Boolean(cardData.contacts_locked),
     })
   }
 
@@ -228,7 +255,7 @@ export default function DigitalCardPage() {
         services={cardData.services}
         languages={cardData.languages}
         contacts={cardData.contacts}
-        contactsLocked={!user}
+        contactsLocked={Boolean(cardData.contacts_locked)}
         hasLockedContacts={Boolean(cardData.has_contacts)}
         cardUrl={canonicalUrl}
         isOwnerPreview={false}
@@ -249,24 +276,14 @@ export default function DigitalCardPage() {
 
         {/* Action Row: Save Contact + Share + Copy Link */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {user ? (
-            <button
-              type="button"
-              onClick={handleDownloadVCard}
-              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 text-white hover:bg-black py-2.5 px-3 font-semibold text-xs transition-colors cursor-pointer"
-            >
-              <Download size={15} />
-              <span>Guardar en contactos (.vcf)</span>
-            </button>
-          ) : (
-            <Link
-              to="/ingresar"
-              className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 text-white hover:bg-black py-2.5 px-3 font-semibold text-xs transition-colors"
-            >
-              <User size={15} />
-              <span>Ingresá para ver contactos</span>
-            </Link>
-          )}
+          <button
+            type="button"
+            onClick={handleDownloadVCard}
+            className="flex items-center justify-center gap-2 rounded-xl bg-slate-900 text-white hover:bg-black py-2.5 px-3 font-semibold text-xs transition-colors cursor-pointer"
+          >
+            <Download size={15} />
+            <span>Guardar en contactos (.vcf)</span>
+          </button>
 
           <button
             type="button"

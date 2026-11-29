@@ -12,6 +12,7 @@ import { CATEGORIES } from '@/data/categories'
 import { saveOperationalSetting, useOperationalSettings } from '@/lib/operational-settings'
 import { isProviderProfile, normalizeProfileIntent } from '@/lib/profile-publication'
 import { getAuthorizedResumeUrl } from '@/lib/profile-assets'
+import { fetchAdminDigitalCardStats, type AdminDigitalCardStats } from '@/lib/digital-card'
 import { useNotificationStore } from '@/stores/notification-store'
 import { addAppBreadcrumb, captureAppError } from '@/lib/sentry'
 import * as Sentry from '@sentry/react'
@@ -91,6 +92,8 @@ import {
 } from '@/lib/admin-profiles-view'
 import ProvincePresenceMap from '@/components/admin/ProvincePresenceMap'
 import GrowthCohorts from '@/components/admin/GrowthCohorts'
+import { AdminMfaGate, AdminSecurityPanel } from '@/components/admin/AdminSecurityPanel'
+import { getAdminMfaState, recordAdminSecurityEvent, type AdminMfaState } from '@/lib/admin-mfa'
 
 function isValidPhotoUrl(photo: string): boolean {
   if (typeof photo !== 'string') return false
@@ -122,7 +125,7 @@ const REASON_LABELS: Record<string, string> = {
 const ADMIN_ACCOUNT_DELETE_AVAILABLE = true
 
 export default function Admin() {
-  const { user, isAdmin, loading: authLoading } = useAuthStore()
+  const { user, isAdmin, loading: authLoading, signOut } = useAuthStore()
   const {
     fetchAccountDeletions,
     fetchPendingWhatsAppVerifications,
@@ -136,11 +139,18 @@ export default function Admin() {
 
   const [searchParams] = useSearchParams()
   const initialUrlTab = searchParams.get('tab')
-  const validTabs = ['analytics', 'engagement', 'presence', 'jobs', 'verifications', 'confirmations', 'support', 'reports', 'profiles', 'companies', 'company_ops', 'reviews', 'deletions', 'audit', 'legal', 'settings'] as const
+  const validTabs = ['analytics', 'engagement', 'presence', 'jobs', 'verifications', 'confirmations', 'support', 'reports', 'profiles', 'companies', 'company_ops', 'reviews', 'deletions', 'audit', 'security', 'legal', 'settings'] as const
   type AdminTab = typeof validTabs[number]
   const [activeTab, setActiveTab] = useState<AdminTab | null>(
     validTabs.includes(initialUrlTab as any) ? (initialUrlTab as AdminTab) : null
   )
+  const [mfaState, setMfaState] = useState<AdminMfaState>({
+    status: 'loading',
+    currentLevel: null,
+    nextLevel: null,
+    verifiedFactors: [],
+    unverifiedFactors: [],
+  })
   const [legalAcceptances, setLegalAcceptances] = useState<any[]>([])
   const [legalFilter, setLegalFilter] = useState<'todos' | 'vigente' | 'anterior' | 'pendiente'>('todos')
   const [legalSearch, setLegalSearch] = useState('')
@@ -189,6 +199,7 @@ export default function Admin() {
   const [jobRequests, setJobRequests] = useState<any[]>([])
   const [selectedJob, setSelectedJob] = useState<any | null>(null)
   const [jobLoadingId, setJobLoadingId] = useState<string | null>(null)
+  const [adminCardStats, setAdminCardStats] = useState<AdminDigitalCardStats | null>(null)
   const operationalSettings = useOperationalSettings()
   const [settingsForm, setSettingsForm] = useState('')
   const [settingsSaving, setSettingsSaving] = useState(false)
@@ -395,7 +406,7 @@ export default function Admin() {
         }
       })()
 
-      const [waReqs, emailsByProfileId, jobsResult, delList, recsResult, unconfirmed, , legalData, authActivity, authCreatedAt, profileCardsResult] = await Promise.all([
+      const [waReqs, emailsByProfileId, jobsResult, delList, recsResult, unconfirmed, , legalData, authActivity, authCreatedAt, profileCardsResult, cardStatsResult] = await Promise.all([
         (async () => {
           await (supabase.rpc as any)('admin_cleanup_orphan_verifications')
           return fetchPendingWhatsAppVerifications()
@@ -420,11 +431,22 @@ export default function Admin() {
         authActivityPromise,
         authCreatedAtPromise,
         profileCardsPromise,
+        fetchAdminDigitalCardStats(10),
       ])
+
+      const resolvedCardStats = cardStatsResult?.data || null
+      setAdminCardStats(resolvedCardStats)
+      const cardViewsByProfile = new Map(
+        (resolvedCardStats?.by_profile || []).map((entry) => [
+          entry.profile_id,
+          { total: entry.total_views, last30: entry.views_last_30_days },
+        ])
+      )
 
       setWaRequests(waReqs)
       const hydrated = allCombined.map((p: any) => {
         const cardRecord = profileCardsResult.map.get(p.id) || null
+        const cardViews = cardViewsByProfile.get(p.id) || { total: 0, last30: 0 }
         const cardFetchError = profileCardsResult.error
         const profileVisibilityStatus = classifyProfileVisibility(p.status)
         const cardVisibilityStatus = classifyCardVisibility(p.status, cardRecord, cardFetchError)
@@ -456,6 +478,8 @@ export default function Admin() {
           whatsapp_verified: Boolean(p.whatsapp_verified),
           card_record: cardRecord,
           card_fetch_error: cardFetchError,
+          card_total_views: cardViews.total,
+          card_views_30d: cardViews.last30,
           profile_visibility_status: profileVisibilityStatus,
           card_visibility_status: cardVisibilityStatus,
           readiness_percentage: readiness.percentage ?? 0,
@@ -500,9 +524,20 @@ export default function Admin() {
     if (activeTab === 'audit') void loadAdminAudit()
   }, [activeTab, adminAuditPage])
 
+  const refreshMfaState = async () => {
+    const state = await getAdminMfaState()
+    setMfaState(state)
+    if (state.status === 'verified_aal2' || state.status === 'unconfigured') {
+      void recordAdminSecurityEvent('admin_panel_access', 'success')
+      void loadData()
+    } else if (state.status === 'needs_aal2') {
+      void recordAdminSecurityEvent('aal1_blocked_attempt', 'failure')
+    }
+  }
+
   useEffect(() => {
     if (isAdmin) {
-      loadData()
+      void refreshMfaState()
 
       const triggerTest = () => {
         Sentry.withScope((scope) => {
@@ -639,6 +674,20 @@ export default function Admin() {
           </div>
         )}
       </div>
+    )
+  }
+
+  if (mfaState.status === 'loading') {
+    return <div className="container py-20 text-center text-sm">Verificando segundo factor de seguridad...</div>
+  }
+
+  if (mfaState.status === 'needs_aal2') {
+    return (
+      <AdminMfaGate
+        mfaState={mfaState}
+        onVerified={refreshMfaState}
+        onSignOut={signOut}
+      />
     )
   }
 
@@ -1613,6 +1662,26 @@ export default function Admin() {
       {/* Dashboard Grid (when no module is selected) */}
       {!activeTab && (
         <div className="space-y-4 sm:space-y-5">
+          {mfaState.status === 'unconfigured' && (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-xs text-amber-950">
+                <ShieldAlert size={18} className="text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Protegé tu cuenta administrativa con MFA obligatorio (TOTP)</p>
+                  <p className="text-amber-900/80 mt-0.5">
+                    Todavía no vinculaste una app autenticadora. Configurala ahora con QR para exigir nivel AAL2 en todo el panel.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('security')}
+                className="px-3.5 py-2 rounded-xl bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800 shrink-0 cursor-pointer"
+              >
+                Configurar MFA ahora
+              </button>
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-heading text-lg font-bold text-[var(--color-laburante-text)]">
@@ -1982,6 +2051,28 @@ export default function Admin() {
               </div>
             </button>
 
+            {/* 13b. Seguridad y MFA */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('security')}
+              className="group p-3 sm:p-4 min-h-[124px] sm:min-h-[146px] rounded-2xl border border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50 hover:border-emerald-300 text-left transition-all duration-200 shadow-2xs hover:shadow-md cursor-pointer flex flex-col justify-between gap-2 sm:gap-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="p-2 sm:p-2.5 rounded-xl bg-emerald-700 text-white shadow-xs group-hover:scale-105 transition-transform"><ShieldCheck size={18} /></div>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                  mfaState.status === 'verified_aal2'
+                    ? 'bg-emerald-100 text-emerald-900'
+                    : 'bg-amber-100 text-amber-900'
+                }`}>
+                  {mfaState.status === 'verified_aal2' ? 'AAL2 activo' : 'Configurar'}
+                </span>
+              </div>
+              <div>
+                <h3 className="font-heading font-bold text-base text-emerald-950">Seguridad y MFA</h3>
+                <p className="text-xs text-emerald-950/70 mt-1 leading-relaxed">Segundo factor TOTP, códigos de recuperación, sesiones y accesos admin.</p>
+              </div>
+            </button>
+
             {/* 14. Configuración operativa */}
             <button
               type="button"
@@ -2036,6 +2127,7 @@ export default function Admin() {
                 {activeTab === 'deletions' && 'Bajas de cuentas'}
                 {activeTab === 'reviews' && 'Reseñas'}
                 {activeTab === 'audit' && 'Auditoría administrativa'}
+                {activeTab === 'security' && 'Seguridad y MFA'}
                 {activeTab === 'settings' && 'Configuración operativa'}
               </strong>
             </span>
@@ -2324,6 +2416,54 @@ export default function Admin() {
             </section>
             <section className="rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-5"><h3 className="font-heading font-bold">Lectura rápida</h3><div className="mt-4 space-y-3 text-xs leading-relaxed text-[var(--color-laburante-text-secondary)]"><p><strong className="text-[var(--color-laburante-text)]">Presupuestos:</strong> {budgetedJobs} de {jobRequests.length} pedidos recibieron una propuesta.</p><p><strong className="text-[var(--color-laburante-text)]">Cierre:</strong> {unresolvedCases} casos completados todavía necesitan respuesta de una de las partes.</p><p><strong className="text-[var(--color-laburante-text)]">Empresas:</strong> {profiles.filter((p) => p.account_type === 'empresa').length} cuentas registradas para búsquedas y proyectos.</p></div></section>
           </div>
+          {adminCardStats && (
+            <section className="rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <BarChart3 size={17} className="text-indigo-700" />
+                  <h3 className="font-heading font-bold text-sm">Visualizaciones de tarjetas digitales</h3>
+                </div>
+                <span className="text-[11px] text-[var(--color-laburante-text-muted)]">
+                  Métricas agregadas anónimas (sin datos de visitantes)
+                </span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-[var(--color-laburante-border)] bg-slate-50/70 p-3.5">
+                  <p className="text-[11px] font-semibold text-[var(--color-laburante-text-muted)]">Total general</p>
+                  <p className="mt-1 font-heading text-2xl font-extrabold text-[var(--color-laburante-text)]">{adminCardStats.total_views}</p>
+                </div>
+                <div className="rounded-xl border border-[var(--color-laburante-border)] bg-indigo-50/60 p-3.5">
+                  <p className="text-[11px] font-semibold text-indigo-800">Últimos 30 días</p>
+                  <p className="mt-1 font-heading text-2xl font-extrabold text-indigo-900">{adminCardStats.views_last_30_days}</p>
+                </div>
+                <div className="rounded-xl border border-[var(--color-laburante-border)] bg-emerald-50/60 p-3.5">
+                  <p className="text-[11px] font-semibold text-emerald-800">Tarjetas con movimiento</p>
+                  <p className="mt-1 font-heading text-2xl font-extrabold text-emerald-900">{adminCardStats.cards_with_views}</p>
+                </div>
+              </div>
+              {adminCardStats.top_profiles.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-[var(--color-laburante-text)]">Perfiles con mayor cantidad de visualizaciones</p>
+                  <div className="divide-y divide-[var(--color-laburante-border)] rounded-xl border border-[var(--color-laburante-border)]">
+                    {adminCardStats.top_profiles.map((item) => (
+                      <div key={item.profile_id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[var(--color-laburante-text)] truncate">{item.name}</p>
+                          <p className="text-[11px] text-[var(--color-laburante-text-muted)] truncate">/t/{item.card_key || item.slug}</p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="font-bold text-[var(--color-laburante-text)]">{item.total_views} totales</p>
+                          <p className="text-[11px] text-indigo-700">{item.views_last_30_days} en 30 días</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-[var(--color-laburante-text-muted)]">Aún no se registran visualizaciones de tarjetas digitales.</p>
+              )}
+            </section>
+          )}
         </div>
       )}
 
@@ -3162,6 +3302,11 @@ export default function Admin() {
                       <span className={`font-bold ${p.completion_percent < 70 ? 'text-rose-700' : p.completion_percent < 100 ? 'text-amber-700' : 'text-emerald-700'}`}>
                         Datos del perfil: {p.completion_percent}%
                       </span>
+                      {(p.card_record || (p.card_total_views || 0) > 0) && (
+                        <span className="font-semibold text-sky-800">
+                          Visualizaciones tarjeta: {p.card_total_views || 0} totales ({p.card_views_30d || 0} en 30d)
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -4099,6 +4244,11 @@ export default function Admin() {
             <div className="flex gap-2"><button type="button" disabled={adminAuditPage <= 1} onClick={() => setAdminAuditPage((page) => Math.max(1, page - 1))} className="rounded-lg border px-3 py-1.5 disabled:opacity-40">Anterior</button><button type="button" disabled={adminAuditPage * 20 >= adminAuditTotal} onClick={() => setAdminAuditPage((page) => page + 1)} className="rounded-lg border px-3 py-1.5 disabled:opacity-40">Siguiente</button></div>
           </div>
         </div>
+      )}
+
+      {/* Tab: Security & MFA */}
+      {activeTab === 'security' && (
+        <AdminSecurityPanel mfaState={mfaState} onRefreshMfaState={refreshMfaState} />
       )}
 
       {/* Tab: Settings */}
