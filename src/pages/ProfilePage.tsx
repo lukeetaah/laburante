@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
 import { useParams, Link, useSearchParams, useLocation } from 'react-router-dom'
-import { MapPin, Briefcase, Share2, AlertTriangle, ShieldCheck, Check, Clock, Globe, ArrowLeft, Star, MessageSquare, MessageSquarePlus, FileText, EyeOff, Eye, Copy, ExternalLink, MessageCircle, Link2, Languages, Edit3, QrCode, Download } from 'lucide-react'
+import { MapPin, Briefcase, Share2, AlertTriangle, ShieldCheck, Check, CheckCircle2, Clock, Globe, ArrowLeft, Star, MessageSquare, MessageSquarePlus, FileText, EyeOff, Eye, Copy, ExternalLink, MessageCircle, Link2, Languages, Edit3, QrCode, Download } from 'lucide-react'
 import { useProfileStore, type ProfileWithDetails } from '@/stores/profile-store'
 import { useAuthStore } from '@/stores/auth-store'
 import ReportModal from '@/components/profile/ReportModal'
@@ -358,6 +358,23 @@ export default function ProfilePage() {
         <ArrowLeft size={14} />
         Volver a la búsqueda
       </Link>
+
+      {/* Just Created Confirmation Banner */}
+      {(location.state as { justCreated?: boolean } | null)?.justCreated &&
+        isOwnProfile &&
+        profile.status === 'activo' && (
+          <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-start sm:items-center gap-3 text-xs sm:text-sm">
+              <CheckCircle2 size={20} className="text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
+              <div>
+                <p className="font-bold text-emerald-900">Tu perfil ya está visible en LABURANTE</p>
+                <p className="text-emerald-800 text-xs mt-0.5">
+                  Las personas ya pueden encontrarte y contactarte. Revisá tu puesta a punto abajo para verificar tu WhatsApp y tu tarjeta digital.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
       {/* Private Profile Banner */}
       {profile.status === 'oculto' && (

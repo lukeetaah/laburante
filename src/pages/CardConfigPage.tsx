@@ -858,12 +858,19 @@ export default function CardConfigPage() {
               </button>
 
               {saveSuccess && (
-                <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center space-y-1">
+                <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-center space-y-2">
                   <p className="font-semibold">
                     {config?.enabled !== false && myProfile.status === 'activo'
                       ? '✓ Tu tarjeta LABURANTE fue guardada y publicada.'
-                      : '✓ Tu tarjeta se guardó en preparación.'}
+                      : config?.enabled === false
+                        ? '✓ Tu tarjeta se guardó en preparación (pausada en tu configuración).'
+                        : '✓ Tu tarjeta se guardó, pero no es visible porque tu perfil está pausado.'}
                   </p>
+                  {config?.enabled !== false && myProfile.status === 'activo' && canonicalUrl && (
+                    <p className="text-[11px] text-emerald-700 break-all">
+                      Publicada en: <span className="font-semibold">{canonicalUrl}</span>
+                    </p>
+                  )}
                   {!myProfile.whatsapp_verified && (
                     <p className="text-[11px] text-emerald-700">
                       Recordá verificar tu WhatsApp desde{' '}
@@ -873,6 +880,22 @@ export default function CardConfigPage() {
                       para completar la puesta a punto al 100%.
                     </p>
                   )}
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {config?.enabled !== false && myProfile.status === 'activo' && (
+                      <Link
+                        to={`/t/${myProfile.slug}`}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 transition-colors"
+                      >
+                        Ver mi tarjeta
+                      </Link>
+                    )}
+                    <Link
+                      to={`/p/${myProfile.slug}`}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-emerald-200 text-emerald-800 font-semibold hover:bg-emerald-100/60 transition-colors"
+                    >
+                      Ver mi perfil público
+                    </Link>
+                  </div>
                 </div>
               )}
 

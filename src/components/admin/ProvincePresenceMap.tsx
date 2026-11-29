@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { AlertCircle, LoaderCircle, MapPinned } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AlertCircle, LoaderCircle, MapPinned, RefreshCw } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { ARGENTINA_JURISDICTIONS, type PresenceJurisdiction } from '@/lib/profile-presence'
 
@@ -55,39 +55,40 @@ export default function ProvincePresenceMap() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  const load = useCallback(async (isMounted: () => boolean = () => true) => {
+    setLoading(true)
+    setError(null)
+    try {
+      const [mapResponse, presenceResponse] = await Promise.all([
+        fetch('/argentina-provinces.geojson'),
+        supabase.functions.invoke('admin-profile-presence'),
+      ])
+      if (!mapResponse.ok) throw new Error('No se pudo cargar la geometría del mapa.')
+      const mapData = await mapResponse.json() as GeoJSONCollection
+      const { data, error: presenceError } = presenceResponse
+      if (presenceError || data?.error || !Array.isArray(data?.jurisdictions)) {
+        throw new Error(data?.error || presenceError?.message || 'No se pudo cargar la presencia geográfica.')
+      }
+      if (mapData.type !== 'FeatureCollection' || mapData.features.length !== 24) {
+        throw new Error('El recurso geográfico no contiene las 24 jurisdicciones esperadas.')
+      }
+      if (isMounted()) {
+        setFeatures(mapData.features)
+        setCounts(Object.fromEntries(data.jurisdictions.map((row: { code: string; count: number }) => [row.code, Number(row.count) || 0])))
+        setUnmappedCount(Number(data.unmapped_profiles || 0))
+      }
+    } catch (loadError) {
+      if (isMounted()) setError(loadError instanceof Error ? loadError.message : 'No se pudo cargar el mapa.')
+    } finally {
+      if (isMounted()) setLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     let mounted = true
-    const load = async () => {
-      setLoading(true)
-      setError(null)
-      try {
-        const [mapResponse, presenceResponse] = await Promise.all([
-          fetch('/argentina-provinces.geojson'),
-          supabase.functions.invoke('admin-profile-presence'),
-        ])
-        if (!mapResponse.ok) throw new Error('No se pudo cargar la geometría del mapa.')
-        const mapData = await mapResponse.json() as GeoJSONCollection
-        const { data, error: presenceError } = presenceResponse
-        if (presenceError || data?.error || !Array.isArray(data?.jurisdictions)) {
-          throw new Error(data?.error || presenceError?.message || 'No se pudo cargar la presencia geográfica.')
-        }
-        if (mapData.type !== 'FeatureCollection' || mapData.features.length !== 24) {
-          throw new Error('El recurso geográfico no contiene las 24 jurisdicciones esperadas.')
-        }
-        if (mounted) {
-          setFeatures(mapData.features)
-          setCounts(Object.fromEntries(data.jurisdictions.map((row: { code: string; count: number }) => [row.code, row.count])))
-          setUnmappedCount(Number(data.unmapped_profiles || 0))
-        }
-      } catch (loadError) {
-        if (mounted) setError(loadError instanceof Error ? loadError.message : 'No se pudo cargar el mapa.')
-      } finally {
-        if (mounted) setLoading(false)
-      }
-    }
-    void load()
+    void load(() => mounted)
     return () => { mounted = false }
-  }, [])
+  }, [load])
 
   const rows = useMemo<PresenceRow[]>(() => ARGENTINA_JURISDICTIONS.map((jurisdiction) => ({
     ...jurisdiction,
@@ -104,12 +105,20 @@ export default function ProvincePresenceMap() {
   return (
     <section className="space-y-4" aria-labelledby="province-presence-title">
       <div className="rounded-2xl border border-orange-200 bg-orange-50/70 p-5 text-orange-950">
-        <div className="flex items-center gap-2"><MapPinned size={19} className="text-orange-600" /><h2 id="province-presence-title" className="font-heading text-lg font-bold">Presencia de LABURANTE en Argentina</h2></div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2"><MapPinned size={19} className="text-orange-600" /><h2 id="province-presence-title" className="font-heading text-lg font-bold">Presencia de LABURANTE en Argentina</h2></div>
+          <button type="button" onClick={() => void load()} disabled={loading} className="inline-flex items-center gap-1 rounded-lg border border-orange-300 bg-white px-2.5 py-1 text-xs font-bold text-orange-950 hover:bg-orange-100 disabled:opacity-50"><RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Actualizar</button>
+        </div>
         <p className="mt-1 text-xs leading-relaxed">Cuenta perfiles profesionales publicados y activos, con intención de ofrecer servicios y una provincia canónica válida. Las cuentas Empresa se muestran en su módulo específico y no se mezclan en este indicador.</p>
       </div>
 
       {loading && <div className="flex min-h-64 items-center justify-center rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] text-sm text-[var(--color-laburante-text-secondary)]"><LoaderCircle size={18} className="mr-2 animate-spin" />Cargando presencia…</div>}
-      {!loading && error && <div role="alert" className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900"><AlertCircle size={17} className="mt-0.5 shrink-0" /><span>{error}</span></div>}
+      {!loading && error && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900"><div className="flex items-start gap-2"><AlertCircle size={17} className="mt-0.5 shrink-0" /><span>{error}</span></div><button type="button" onClick={() => void load()} className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-900 hover:bg-rose-100"><RefreshCw size={13} /> Reintentar</button></div>}
+      {!loading && !error && activeRows.length === 0 && unmappedCount === 0 && (
+        <div className="rounded-2xl border border-dashed border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-5 text-xs text-[var(--color-laburante-text-secondary)]">
+          Todavía no hay perfiles profesionales activos con intención de ofrecer servicios y provincia asignada para mostrar en el mapa.
+        </div>
+      )}
       {!loading && !error && (
         <>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">

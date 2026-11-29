@@ -180,3 +180,36 @@ test('10. ProfileCompletionCard separa puesta a punto (AccountReadinessCard) de 
   )
 })
 
+test('11. Caso equivalente Gabriela: perfil con datos completos al 100% pero sin tarjeta publicada queda en 50% (con WhatsApp) o 0% (sin WhatsApp)', () => {
+  const fullProfileWithoutCard = {
+    id: 'gabriela-equiv',
+    slug: 'gabriela-equiv-1234',
+    name: 'Gabriela Guardamagni',
+    bio: 'Profesional con experiencia comprobable en administración y gestión.',
+    provincia: 'Córdoba',
+    localidad: 'Córdoba Capital',
+    modalidad: 'presencial',
+    disponibilidad: 'full_time',
+    photo_url: 'https://example.com/photo.jpg',
+    skills: [{ name: 'Administración' }],
+    services: [{ title: 'Gestión administrativa' }],
+    status: 'activo',
+    whatsapp_verified: true,
+    contact_methods: [{ type: 'whatsapp', value: '+54 9 351 555-0000' }],
+  }
+
+  const readinessWithWhatsAppOnly = computeAccountReadiness(fullProfileWithoutCard, null, null)
+  assert.equal(readinessWithWhatsAppOnly.whatsappVerified, true)
+  assert.equal(readinessWithWhatsAppOnly.cardPublished, false)
+  assert.equal(readinessWithWhatsAppOnly.percentage, 50)
+  assert.equal(readinessWithWhatsAppOnly.isReady, false)
+
+  const readinessWithoutBoth = computeAccountReadiness(
+    { ...fullProfileWithoutCard, whatsapp_verified: false },
+    null,
+    null
+  )
+  assert.equal(readinessWithoutBoth.percentage, 0)
+  assert.equal(readinessWithoutBoth.isReady, false)
+})
+

@@ -478,7 +478,9 @@ export default function CreateProfile() {
             }
           }
         }
-        navigate(`/p/${res.slug}`)
+        navigate(`/p/${res.slug}`, {
+          state: { justCreated: !isEditing },
+        })
       }
     } catch (uploadError: any) {
       await cleanupUnreferencedUploads()

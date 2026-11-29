@@ -115,7 +115,7 @@ if (Test-Path -LiteralPath $TargetDir) {
 $RolesFile = Join-Path $TargetDir 'roles.sql'
 $SchemaFile = Join-Path $TargetDir 'schema.sql'
 $DataFile = Join-Path $TargetDir 'data.sql'
-$ManifestFile = Join-Path $TargetDir 'manifest.txt'
+$ManifestFile = Join-Path $TargetDir 'BACKUP-MANIFEST.txt'
 
 $RemoteFlag = "--remote=$ExpectedProjectRef"
 $CmdRoles = "npx supabase db dump $RemoteFlag --role-only -f `"$RolesFile`""
@@ -186,17 +186,21 @@ try {
   $GitCommit = (& git rev-parse --short HEAD 2>$null)
   if (-not $GitCommit) { $GitCommit = 'desconocido' }
 
+  $rolesHash = (Get-FileHash -Path $RolesFile -Algorithm SHA256).Hash
+  $schemaHash = (Get-FileHash -Path $SchemaFile -Algorithm SHA256).Hash
+  $dataHash = (Get-FileHash -Path $DataFile -Algorithm SHA256).Hash
+
   @(
     "Proyecto:     LABURANTE ($ExpectedProjectRef)"
     "CLI version:  $CliVersion"
     "Fecha:        $(Get-Date -Format 'o')"
     "Commit:       $GitCommit"
-    "Estado:       COMPLETO (3/3 componentes verificados)"
+    "Estado DB:    BACKUP DE BASE DE DATOS COMPLETO (3/3 componentes verificados)"
     ""
-    "ARCHIVOS GENERADOS:"
-    "- roles.sql:  $($Results.roles.bytes) bytes ($($Results.roles.note))"
-    "- schema.sql: $($Results.schema.bytes) bytes"
-    "- data.sql:   $($Results.data.bytes) bytes"
+    "ARCHIVOS SQL GENERADOS:"
+    "- roles.sql:  $($Results.roles.bytes) bytes | SHA-256: $rolesHash | $($Results.roles.note)"
+    "- schema.sql: $($Results.schema.bytes) bytes | SHA-256: $schemaHash"
+    "- data.sql:   $($Results.data.bytes) bytes | SHA-256: $dataHash"
     ""
     "NO INCLUIDO EN ESTE DUMP SQL (requiere respaldo separado):"
     "- Esquemas administrados excluidos por defecto por supabase db dump: auth y storage"

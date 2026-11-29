@@ -71,6 +71,24 @@ import { SUPPORT_CATEGORY_LABELS, SUPPORT_STATUS_LABELS } from '@/lib/support'
 import { formatProfileLocation } from '@/lib/profile-location'
 import { describeLastSignIn, type AdminAuthActivityStatus } from '@/lib/auth-activity'
 import { classifyAdminActivityResult } from '@/lib/admin-activity'
+import { computeAccountReadiness } from '@/lib/account-readiness'
+import {
+  classifyCardVisibility,
+  classifyProfileVisibility,
+  describeCardVisibility,
+  describeProfileVisibility,
+  matchesCardVisibilityFilter,
+  matchesLastLoginFilter,
+  matchesProfileVisibilityFilter,
+  paginateAdminProfiles,
+  sortAdminProfiles,
+  type AdminCardVisibilityFilter,
+  type AdminCardVisibilityStatus,
+  type AdminLastLoginFilter,
+  type AdminProfilesSort,
+  type AdminProfileVisibilityFilter,
+  type CardRecordForAdmin,
+} from '@/lib/admin-profiles-view'
 import ProvincePresenceMap from '@/components/admin/ProvincePresenceMap'
 import GrowthCohorts from '@/components/admin/GrowthCohorts'
 
@@ -151,8 +169,10 @@ export default function Admin() {
   const [unconfirmedFilter, setUnconfirmedFilter] = useState<'todos' | 'pendiente' | 'recordatorio_1' | 'recordatorio_2' | 'limpieza_programada' | 'excluido_actividad'>('todos')
   const [unconfirmedSearch, setUnconfirmedSearch] = useState('')
   const [unconfirmedSort, setUnconfirmedSort] = useState<'antiguedad_desc' | 'antiguedad_asc'>('antiguedad_desc')
-  const [lastLoginFilter, setLastLoginFilter] = useState<'todos' | 'mas_30_dias' | 'nunca'>('todos')
-  const [profilesSort, setProfilesSort] = useState<'created_recent' | 'created_old' | 'signin_recent' | 'signin_old'>('created_recent')
+  const [lastLoginFilter, setLastLoginFilter] = useState<AdminLastLoginFilter>('todos')
+  const [profileVisibilityFilter, setProfileVisibilityFilter] = useState<AdminProfileVisibilityFilter>('todos')
+  const [cardVisibilityFilter, setCardVisibilityFilter] = useState<AdminCardVisibilityFilter>('todos')
+  const [profilesSort, setProfilesSort] = useState<AdminProfilesSort>('created_recent')
   const [cleanupSimulating, setCleanupSimulating] = useState(false)
   const [cleanupResults, setCleanupResults] = useState<any[] | null>(null)
   const [loading, setLoading] = useState(false)
@@ -324,7 +344,26 @@ export default function Admin() {
         }
       })()
 
-      const [waReqs, emailsByProfileId, jobsResult, delList, recsResult, unconfirmed, , legalData, authActivity, authCreatedAt] = await Promise.all([
+      const profileCardsPromise = (async () => {
+        try {
+          const { data, error } = await (supabase.from('profile_cards') as any)
+            .select('profile_id, card_key, config')
+          if (error) {
+            return { map: new Map<string, CardRecordForAdmin>(), error: error.message || 'No se pudo consultar profile_cards.' }
+          }
+          const map = new Map<string, CardRecordForAdmin>()
+          for (const row of data || []) {
+            if (row?.profile_id) {
+              map.set(row.profile_id, { card_key: row.card_key || null, config: row.config || null })
+            }
+          }
+          return { map, error: null as string | null }
+        } catch (err: any) {
+          return { map: new Map<string, CardRecordForAdmin>(), error: err?.message || 'Error al consultar profile_cards.' }
+        }
+      })()
+
+      const [waReqs, emailsByProfileId, jobsResult, delList, recsResult, unconfirmed, , legalData, authActivity, authCreatedAt, profileCardsResult] = await Promise.all([
         (async () => {
           await (supabase.rpc as any)('admin_cleanup_orphan_verifications')
           return fetchPendingWhatsAppVerifications()
@@ -348,22 +387,49 @@ export default function Admin() {
         })(),
         authActivityPromise,
         authCreatedAtPromise,
+        profileCardsPromise,
       ])
 
       setWaRequests(waReqs)
-      const hydrated = allCombined.map((p: any) => ({
-        ...p,
-        auth_activity_available: Boolean((authActivity as any).available),
-        auth_activity_failure: (authActivity as any).failure || null,
-        auth_created_at: (authCreatedAt as Record<string, string | null>)[p.id] || null,
-        last_sign_in_at: ((authActivity as any).users as Record<string, { last_sign_in_at: string | null }>)[p.id]?.last_sign_in_at || null,
-        last_sign_in_status: (authActivity as any).available
-          ? (((authActivity as any).users as Record<string, { last_sign_in_status?: AdminAuthActivityStatus }>)[p.id]?.last_sign_in_status || 'user_not_found')
-          : 'service_unavailable',
-        auth_email: emailsByProfileId.get(p.id) || null,
-        completion_percent: getProfileCompletion({ ...p, skills: p.skills || [], services: p.services || [], contact_methods: p.contact_methods || [], intent: p.intent }),
-        whatsapp_verified: Boolean(p.whatsapp_verified),
-      }))
+      const hydrated = allCombined.map((p: any) => {
+        const cardRecord = profileCardsResult.map.get(p.id) || null
+        const cardFetchError = profileCardsResult.error
+        const profileVisibilityStatus = classifyProfileVisibility(p.status)
+        const cardVisibilityStatus = classifyCardVisibility(p.status, cardRecord, cardFetchError)
+        const readiness = computeAccountReadiness(
+          {
+            id: p.id,
+            slug: p.slug,
+            name: p.name,
+            status: p.status,
+            whatsapp_verified: Boolean(p.whatsapp_verified),
+            contact_methods: p.contact_methods || [],
+          },
+          cardRecord,
+          null,
+          { cardFetchError }
+        )
+
+        return {
+          ...p,
+          auth_activity_available: Boolean((authActivity as any).available),
+          auth_activity_failure: (authActivity as any).failure || null,
+          auth_created_at: (authCreatedAt as Record<string, string | null>)[p.id] || null,
+          last_sign_in_at: ((authActivity as any).users as Record<string, { last_sign_in_at: string | null }>)[p.id]?.last_sign_in_at || null,
+          last_sign_in_status: (authActivity as any).available
+            ? (((authActivity as any).users as Record<string, { last_sign_in_status?: AdminAuthActivityStatus }>)[p.id]?.last_sign_in_status || 'user_not_found')
+            : 'service_unavailable',
+          auth_email: emailsByProfileId.get(p.id) || null,
+          completion_percent: getProfileCompletion({ ...p, skills: p.skills || [], services: p.services || [], contact_methods: p.contact_methods || [], intent: p.intent }),
+          whatsapp_verified: Boolean(p.whatsapp_verified),
+          card_record: cardRecord,
+          card_fetch_error: cardFetchError,
+          profile_visibility_status: profileVisibilityStatus,
+          card_visibility_status: cardVisibilityStatus,
+          readiness_percentage: readiness.percentage ?? 0,
+          readiness_is_ready: readiness.isReady,
+        }
+      })
       setProfiles(hydrated)
       setJobRequests((jobsResult.data || []).map((job: any) => ({
         ...job,
@@ -975,11 +1041,10 @@ export default function Admin() {
     if (profileFilter === 'verificados' && p.whatsapp_verified !== true) return false
     if (profileFilter === 'suspendidos' && p.status !== 'suspendido') return false
     if (profileFilter === 'incompletos' && p.completion_percent >= 100) return false
-    const lastSignInAt = p.last_sign_in_at ? new Date(p.last_sign_in_at).getTime() : 0
     const authStatus = p.last_sign_in_status as AdminAuthActivityStatus
-    const olderThanThirtyDays = authStatus === 'never' || (authStatus === 'available' && Boolean(lastSignInAt) && Date.now() - lastSignInAt >= 30 * 24 * 60 * 60 * 1000)
-    if (lastLoginFilter === 'mas_30_dias' && !olderThanThirtyDays) return false
-    if (lastLoginFilter === 'nunca' && authStatus !== 'never') return false
+    if (!matchesLastLoginFilter(authStatus, p.last_sign_in_at, lastLoginFilter)) return false
+    if (!matchesProfileVisibilityFilter(p.profile_visibility_status, profileVisibilityFilter)) return false
+    if (!matchesCardVisibilityFilter(p.card_visibility_status, cardVisibilityFilter)) return false
     const filters = adminFilters
     const searchable = normalizeSearchText([p.name, p.slug, p.bio, p.provincia, p.localidad, p.auth_email, ...(p.skills || []).map((skill: any) => skill.name), ...(p.services || []).map((service: any) => service.title)].filter(Boolean).join(' '))
     if (filters.query && !searchable.includes(normalizeSearchText(filters.query))) return false
@@ -1013,26 +1078,20 @@ export default function Admin() {
     }
     return true
   })
-  const sortedProfiles = [...filteredProfiles].sort((a, b) => {
-    const aCreated = new Date(a.auth_created_at || a.created_at || 0).getTime()
-    const bCreated = new Date(b.auth_created_at || b.created_at || 0).getTime()
-    const aLogin = a.last_sign_in_at ? new Date(a.last_sign_in_at).getTime() : 0
-    const bLogin = b.last_sign_in_at ? new Date(b.last_sign_in_at).getTime() : 0
-    const primary = profilesSort === 'created_recent' ? bCreated - aCreated
-      : profilesSort === 'created_old' ? aCreated - bCreated
-      : profilesSort === 'signin_recent' ? bLogin - aLogin
-      : aLogin - bLogin
-    if (primary !== 0) return primary
-    const secondary = bCreated - aCreated
-    return secondary !== 0 ? secondary : String(a.id).localeCompare(String(b.id))
-  })
+  const sortedProfiles = sortAdminProfiles(filteredProfiles, profilesSort)
 
   const selectedProvince = PROVINCES.find((province) => province.name === adminFilters.provincia)
-  const setAdminFilter = (key: keyof typeof adminFilters, value: string) => setAdminFilters((current) => ({ ...current, [key]: value }))
+  const setAdminFilter = (key: keyof typeof adminFilters, value: string) => {
+    setAdminFilters((current) => ({ ...current, [key]: value }))
+    setProfilesPage(1)
+  }
   const resetAdminFilters = () => {
     setProfileFilter('todos')
     setLastLoginFilter('todos')
+    setProfileVisibilityFilter('todos')
+    setCardVisibilityFilter('todos')
     setProfilesSort('created_recent')
+    setProfilesPage(1)
     setAdminFilters({ query: '', provincia: '', localidad: '', category: '', modalidad: '', disponibilidad: '', accountType: '', providerKind: 'todos', verification: 'todos', completion: 'todos', dateFrom: '', dateTo: '' })
   }
   const handleSaveSettings = async () => {
@@ -2969,9 +3028,11 @@ export default function Admin() {
               <select value={adminFilters.modalidad} onChange={(event) => setAdminFilter('modalidad', event.target.value)} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="">Modalidad</option><option value="presencial">Presencial</option><option value="remoto">Remoto</option><option value="ambas">Ambas</option></select>
               <select value={adminFilters.disponibilidad} onChange={(event) => setAdminFilter('disponibilidad', event.target.value)} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="">Disponibilidad</option><option value="disponible">Disponible</option><option value="ocupado">Ocupado</option><option value="no_disponible">No disponible</option></select>
               <select value={adminFilters.verification} onChange={(event) => setAdminFilter('verification', event.target.value)} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="todos">WhatsApp: todos</option><option value="verificado">Verificado</option><option value="pendiente">Sin verificar</option></select>
-              <select value={adminFilters.completion} onChange={(event) => setAdminFilter('completion', event.target.value)} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="todos">Completitud: todas</option><option value="completo">100%</option><option value="incompleto">Incompleto</option></select>
-              <select value={lastLoginFilter} onChange={(event) => { setLastLoginFilter(event.target.value as typeof lastLoginFilter); setProfilesPage(1) }} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="todos">Último ingreso: todos</option><option value="mas_30_dias">Más de 30 días / nunca</option><option value="nunca">Nunca ingresó</option></select>
-              <select value={profilesSort} onChange={(event) => setProfilesSort(event.target.value as typeof profilesSort)} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="created_recent">Creación de cuenta: más recientes</option><option value="created_old">Creación de cuenta: más antiguas</option><option value="signin_recent">Último ingreso: más reciente</option><option value="signin_old">Último ingreso: más antiguo / nunca</option></select>
+              <select value={adminFilters.completion} onChange={(event) => setAdminFilter('completion', event.target.value)} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="todos">Datos del perfil: todos</option><option value="completo">Datos al 100%</option><option value="incompleto">Datos incompletos</option></select>
+              <select value={profileVisibilityFilter} onChange={(event) => { setProfileVisibilityFilter(event.target.value as AdminProfileVisibilityFilter); setProfilesPage(1) }} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="todos">Visibilidad perfil: todas</option><option value="visible">Perfil visible (activo)</option><option value="no_visible">Perfil no visible (pausado/susp.)</option><option value="pausado">Solo pausados</option><option value="suspendido">Solo suspendidos</option></select>
+              <select value={cardVisibilityFilter} onChange={(event) => { setCardVisibilityFilter(event.target.value as AdminCardVisibilityFilter); setProfilesPage(1) }} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="todos">Tarjeta digital: todas</option><option value="publicada">Tarjeta visible</option><option value="sin_tarjeta">Sin tarjeta</option><option value="en_preparacion">En preparación</option><option value="deshabilitada">Deshabilitada</option><option value="no_disponible_por_perfil">No visible (perfil pausado)</option><option value="error">Error de consulta</option></select>
+              <select value={lastLoginFilter} onChange={(event) => { setLastLoginFilter(event.target.value as AdminLastLoginFilter); setProfilesPage(1) }} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="todos">Último ingreso: todos</option><option value="ultimos_7_dias">Últimos 7 días</option><option value="ultimos_30_dias">Últimos 30 días</option><option value="ultimos_90_dias">Últimos 90 días</option><option value="mas_30_dias">Más de 30 días / nunca</option><option value="nunca">Sin conexiones registradas</option></select>
+              <select value={profilesSort} onChange={(event) => { setProfilesSort(event.target.value as AdminProfilesSort); setProfilesPage(1) }} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs"><option value="created_recent">Creación de cuenta: más recientes</option><option value="created_old">Creación de cuenta: más antiguas</option><option value="signin_recent">Última conexión: más reciente</option><option value="signin_old">Última conexión: más antigua</option></select>
               <label className="flex items-center gap-2 rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-[11px] text-[var(--color-laburante-text-muted)]">Desde<input type="date" value={adminFilters.dateFrom} onChange={(event) => setAdminFilter('dateFrom', event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-[var(--color-laburante-text)]" /></label>
               <label className="flex items-center gap-2 rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-[11px] text-[var(--color-laburante-text-muted)]">Hasta<input type="date" value={adminFilters.dateTo} onChange={(event) => setAdminFilter('dateTo', event.target.value)} className="min-w-0 flex-1 bg-transparent text-xs text-[var(--color-laburante-text)]" /></label>
             </div>
@@ -2984,8 +3045,7 @@ export default function Admin() {
                 No hay perfiles que coincidan con el filtro seleccionado.
               </div>
             ) : (
-              sortedProfiles
-                .slice((profilesPage - 1) * PROFILES_PER_PAGE, profilesPage * PROFILES_PER_PAGE)
+              paginateAdminProfiles(sortedProfiles, profilesPage, PROFILES_PER_PAGE)
                 .map((p) => (
                 <div
                   key={p.id}
@@ -3023,10 +3083,24 @@ export default function Admin() {
                           Sin verificar
                         </span>
                       )}
+                      {/* Card visibility badge */}
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          p.card_visibility_status === 'published'
+                            ? 'bg-sky-100 text-sky-800 border border-sky-200'
+                            : p.card_visibility_status === 'error'
+                            ? 'bg-rose-100 text-rose-800'
+                            : p.card_visibility_status === 'not_created'
+                            ? 'bg-slate-100 text-slate-600'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {describeCardVisibility(p.card_visibility_status as AdminCardVisibilityStatus)}
+                      </span>
                     </div>
 
                     <p className="text-xs text-[var(--color-laburante-text-secondary)]">
-                      {formatProfileLocation(p)} · Cuenta creada el {new Date(p.auth_created_at || p.created_at).toLocaleDateString()}
+                      {formatProfileLocation(p)} · {describeProfileVisibility(p.profile_visibility_status)} · Cuenta creada el {new Date(p.auth_created_at || p.created_at).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' })}
                     </p>
                     <p className="text-[11px] text-[var(--color-laburante-text-muted)]">
                       Último ingreso: {describeLastSignIn((p.last_sign_in_status || 'service_unavailable') as AdminAuthActivityStatus, p.last_sign_in_at)}
@@ -3049,9 +3123,14 @@ export default function Admin() {
                         </p>
                       ) : null
                     })()}
-                    <p className={`text-[11px] font-bold ${p.completion_percent < 70 ? 'text-rose-700' : p.completion_percent < 100 ? 'text-amber-700' : 'text-emerald-700'}`}>
-                      Perfil completado: {p.completion_percent}%
-                    </p>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                      <span className={`font-bold ${p.readiness_is_ready ? 'text-emerald-700' : 'text-indigo-700'}`}>
+                        Puesta a punto: {p.readiness_percentage}%
+                      </span>
+                      <span className={`font-bold ${p.completion_percent < 70 ? 'text-rose-700' : p.completion_percent < 100 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                        Datos del perfil: {p.completion_percent}%
+                      </span>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">

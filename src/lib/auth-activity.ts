@@ -18,5 +18,13 @@ export function describeLastSignIn(
   const parsed = new Date(timestamp).getTime()
   if (!Number.isFinite(parsed)) return 'Respuesta de Auth incompleta o inválida.'
   const days = Math.max(0, Math.floor((now - parsed) / (1000 * 60 * 60 * 24)))
-  return `${new Date(timestamp).toLocaleString()} · hace ${days} días`
+  const formatted = new Date(timestamp).toLocaleString('es-AR', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  return `${formatted} · hace ${days} días`
 }
