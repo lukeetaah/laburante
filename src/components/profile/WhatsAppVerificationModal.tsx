@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   X,
   CheckCircle2,
@@ -36,7 +36,7 @@ export default function WhatsAppVerificationModal({
   profileName,
   profileSlug,
 }: WhatsAppVerificationModalProps) {
-  const { requestWhatsAppVerification, adminApproveWhatsAppVerification } = useProfileStore()
+  const { adminApproveWhatsAppVerification } = useProfileStore()
   const { isAdmin } = useAuthStore()
   const { addNotification } = useNotificationStore()
   const { officialWhatsApp, officialWhatsAppFormatted } = useOperationalSettings()
@@ -50,18 +50,18 @@ export default function WhatsAppVerificationModal({
   const [copied, setCopied] = useState(false)
   const [isAlreadyPending, setIsAlreadyPending] = useState(false)
   const [initLoading, setInitLoading] = useState(false)
+  const initializedSessionRef = useRef<string | null>(null)
 
   const handleRetry = () => {
     if (!phone.trim()) return
     setError(null)
     setInitLoading(true)
     const slug = profileSlug || profileName.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    requestWhatsAppVerification(profileId, profileName, slug, phone).then((res) => {
+    useProfileStore.getState().requestWhatsAppVerification(profileId, profileName, slug, phone).then((res) => {
       setInitLoading(false)
       if (res.error) setError(res.error)
       if (res.code) {
         setVerificationCode(res.code)
-        notifyAccountReadinessChanged()
       }
       if (res.requestId) setRequestId(res.requestId)
       if (res.alreadyPending) setIsAlreadyPending(true)
@@ -71,21 +71,34 @@ export default function WhatsAppVerificationModal({
     })
   }
 
-  // Inicializar o cargar solicitud al abrir
+  // Inicializar o cargar solicitud una sola vez por apertura y teléfono
   useEffect(() => {
-    if (!isOpen) return
+    if (!isOpen) {
+      initializedSessionRef.current = null
+      return
+    }
+
+    const cleanTargetPhone = phone.replace(/[^0-9]/g, '')
+    if (!cleanTargetPhone || !profileId) {
+      initializedSessionRef.current = null
+      setVerificationCode('')
+      setRequestId('')
+      setInitLoading(false)
+      setError(null)
+      setStep('send')
+      setIsAlreadyPending(false)
+      return
+    }
+
+    const sessionKey = `${profileId}:${cleanTargetPhone}`
+    if (initializedSessionRef.current === sessionKey) {
+      return
+    }
+    initializedSessionRef.current = sessionKey
 
     setError(null)
     setStep('send')
     setIsAlreadyPending(false)
-
-    if (!phone.trim()) {
-      setVerificationCode('')
-      setRequestId('')
-      setInitLoading(false)
-      return
-    }
-
     setInitLoading(true)
     let cancelled = false
     const timeoutId = setTimeout(() => {
@@ -96,14 +109,13 @@ export default function WhatsAppVerificationModal({
     }, 10000)
 
     const slug = profileSlug || profileName.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    requestWhatsAppVerification(profileId, profileName, slug, phone).then((res) => {
+    useProfileStore.getState().requestWhatsAppVerification(profileId, profileName, slug, phone).then((res) => {
       if (cancelled) return
       clearTimeout(timeoutId)
       setInitLoading(false)
       if (res.error) setError(res.error)
       if (res.code) {
         setVerificationCode(res.code)
-        notifyAccountReadinessChanged()
       }
       if (res.requestId) setRequestId(res.requestId)
       if (res.alreadyPending) setIsAlreadyPending(true)
@@ -118,7 +130,7 @@ export default function WhatsAppVerificationModal({
       cancelled = true
       clearTimeout(timeoutId)
     }
-  }, [isOpen, profileId, profileName, profileSlug, phone, requestWhatsAppVerification])
+  }, [isOpen, profileId, phone])
 
   // Sondeo no invasivo en segundo plano cuando está en espera
   useEffect(() => {
@@ -384,18 +396,29 @@ export default function WhatsAppVerificationModal({
               </ul>
             </div>
 
-            {/* Referencia asignada */}
-            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-center space-y-2">
+            {/* Referencia asignada y número a verificar */}
+            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-center space-y-2.5">
+              {hasPhone && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-emerald-200 text-xs font-semibold text-emerald-950">
+                  <Smartphone size={13} className="text-emerald-600" />
+                  <span>Tu número: {phone}</span>
+                </div>
+              )}
               <p className="text-xs font-semibold text-emerald-900 uppercase tracking-wider">
                 Referencia de solicitud
               </p>
               <div className="flex items-center justify-center gap-2">
-                <span className="font-mono text-2xl sm:text-3xl font-extrabold tracking-widest text-emerald-950 px-4 py-1.5 rounded-xl bg-white border border-emerald-300 shadow-2xs">
-                  {initLoading
-                    ? 'Preparando...'
-                    : verificationCode || (hasPhone ? (error ? 'No disponible' : 'Pendiente') : 'Sin teléfono')}
-                </span>
-                {verificationCode ? (
+                {initLoading ? (
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-900 px-4 py-2 rounded-xl bg-white border border-emerald-200 shadow-2xs">
+                    <RefreshCw size={15} className="animate-spin text-emerald-600" />
+                    <span>Generando referencia única...</span>
+                  </span>
+                ) : (
+                  <span className="font-mono text-2xl sm:text-3xl font-extrabold tracking-widest text-emerald-950 px-4 py-1.5 rounded-xl bg-white border border-emerald-300 shadow-2xs">
+                    {verificationCode || (hasPhone ? (error ? 'No disponible' : 'Pendiente') : 'Sin teléfono')}
+                  </span>
+                )}
+                {verificationCode && !initLoading ? (
                   <button
                     type="button"
                     onClick={handleCopyReference}

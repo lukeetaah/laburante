@@ -213,3 +213,27 @@ test('11. Caso equivalente Gabriela: perfil con datos completos al 100% pero sin
   assert.equal(readinessWithoutBoth.isReady, false)
 })
 
+test('12. Regresión WhatsAppVerificationModal y AccountReadinessCard: evita reinicios de Preparando y desmontaje durante loading', () => {
+  const modalSource = fs.readFileSync(
+    new URL('../src/components/profile/WhatsAppVerificationModal.tsx', import.meta.url),
+    'utf8'
+  )
+  const cardSource = fs.readFileSync(
+    new URL('../src/components/profile/AccountReadinessCard.tsx', import.meta.url),
+    'utf8'
+  )
+
+  assert.ok(
+    modalSource.includes('initializedSessionRef'),
+    'El modal debe memorizar la sesión inicializada para no reiniciar Preparando ante re-renders'
+  )
+  assert.ok(
+    modalSource.includes('Tu número: {phone}'),
+    'El modal debe mostrar de inmediato el número a verificar para mayor transparencia'
+  )
+  assert.ok(
+    cardSource.includes('internalModalNode') && cardSource.includes('if (readiness.loading)'),
+    'AccountReadinessCard debe mantener montado internalModalNode aun en estado loading'
+  )
+})
+

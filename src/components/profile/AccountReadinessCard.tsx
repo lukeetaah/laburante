@@ -30,96 +30,119 @@ export default function AccountReadinessCard({
   const readiness = useAccountReadiness()
   const [internalWaModalOpen, setInternalWaModalOpen] = useState(false)
 
-  if (!readiness.applicable) return null
+  const internalModalNode = !onOpenWhatsAppVerify && readiness.profile && internalWaModalOpen ? (
+    <WhatsAppVerificationModal
+      isOpen={internalWaModalOpen}
+      onClose={() => {
+        setInternalWaModalOpen(false)
+        void readiness.refresh()
+      }}
+      profileId={readiness.profile.id}
+      phone={readiness.whatsappPhone || ''}
+      profileName={readiness.profile.name}
+      profileSlug={readiness.profile.slug}
+    />
+  ) : null
+
+  if (!readiness.applicable) return internalModalNode
 
   if (readiness.loading) {
-    if (hideWhenReady) return null
+    if (hideWhenReady) return internalModalNode
     return (
-      <div
-        className={`rounded-3xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-5 sm:p-6 shadow-xs ${className}`}
-        aria-busy="true"
-      >
-        <div className="flex items-center gap-3 text-xs text-[var(--color-laburante-text-secondary)]">
-          <Loader2 size={18} className="animate-spin text-[var(--color-laburante-indigo)] shrink-0" />
-          <span>Verificando el estado real de tu cuenta y tu tarjeta...</span>
+      <>
+        <div
+          className={`rounded-3xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-5 sm:p-6 shadow-xs ${className}`}
+          aria-busy="true"
+        >
+          <div className="flex items-center gap-3 text-xs text-[var(--color-laburante-text-secondary)]">
+            <Loader2 size={18} className="animate-spin text-[var(--color-laburante-indigo)] shrink-0" />
+            <span>Verificando el estado real de tu cuenta y tu tarjeta...</span>
+          </div>
         </div>
-      </div>
+        {internalModalNode}
+      </>
     )
   }
 
   if (readiness.error) {
     return (
-      <div
-        className={`rounded-3xl border border-amber-200 bg-amber-50/80 p-5 text-xs text-amber-950 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${className}`}
-        role="alert"
-      >
-        <div className="flex items-start gap-2.5">
-          <AlertCircle size={18} className="text-amber-700 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-heading font-bold text-sm text-amber-950">
-              No pudimos confirmar el estado completo de tu puesta a punto
-            </p>
-            <p className="text-amber-900 mt-0.5">
-              Hubo un problema de conexión al consultar tu tarjeta. Reintentá para ver tu progreso actualizado.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => void readiness.refresh()}
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-amber-300 font-heading font-bold text-xs text-amber-950 hover:bg-amber-100 transition-colors shrink-0 cursor-pointer"
+      <>
+        <div
+          className={`rounded-3xl border border-amber-200 bg-amber-50/80 p-5 text-xs text-amber-950 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${className}`}
+          role="alert"
         >
-          <RefreshCw size={13} />
-          <span>Reintentar</span>
-        </button>
-      </div>
+          <div className="flex items-start gap-2.5">
+            <AlertCircle size={18} className="text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-heading font-bold text-sm text-amber-950">
+                No pudimos confirmar el estado completo de tu puesta a punto
+              </p>
+              <p className="text-amber-900 mt-0.5">
+                Hubo un problema de conexión al consultar tu tarjeta. Reintentá para ver tu progreso actualizado.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void readiness.refresh()}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-amber-300 font-heading font-bold text-xs text-amber-950 hover:bg-amber-100 transition-colors shrink-0 cursor-pointer"
+          >
+            <RefreshCw size={13} />
+            <span>Reintentar</span>
+          </button>
+        </div>
+        {internalModalNode}
+      </>
     )
   }
 
   if (readiness.isReady) {
-    if (hideWhenReady) return null
+    if (hideWhenReady) return internalModalNode
     return (
-      <div
-        className={`rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5 text-xs text-emerald-950 ${className}`}
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 shrink-0">
-              <CheckCircle2 size={20} />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <p className="font-heading font-bold text-sm text-emerald-950">Puesta a punto completada</p>
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
-                  100%
-                </span>
+      <>
+        <div
+          className={`rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5 text-xs text-emerald-950 ${className}`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="h-9 w-9 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 shrink-0">
+                <CheckCircle2 size={20} />
               </div>
-              <p className="text-emerald-800 text-[11px] mt-0.5">
-                Tu WhatsApp está verificado y tu tarjeta LABURANTE ya está publicada para compartir.
-              </p>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <p className="font-heading font-bold text-sm text-emerald-950">Puesta a punto completada</p>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                    100%
+                  </span>
+                </div>
+                <p className="text-emerald-800 text-[11px] mt-0.5">
+                  Tu WhatsApp está verificado y tu tarjeta LABURANTE ya está publicada para compartir.
+                </p>
+              </div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {readiness.cardUrlPath && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {readiness.cardUrlPath && (
+                <Link
+                  to={readiness.cardUrlPath}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-emerald-300 font-heading font-bold text-xs text-emerald-900 hover:bg-emerald-100/60 transition-colors shadow-2xs"
+                >
+                  <ExternalLink size={13} />
+                  <span>Ver mi tarjeta</span>
+                </Link>
+              )}
               <Link
-                to={readiness.cardUrlPath}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-emerald-300 font-heading font-bold text-xs text-emerald-900 hover:bg-emerald-100/60 transition-colors shadow-2xs"
+                to="/mi-tarjeta"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 text-white font-heading font-bold text-xs hover:bg-emerald-800 transition-colors shadow-2xs"
               >
-                <ExternalLink size={13} />
-                <span>Ver mi tarjeta</span>
+                <QrCode size={13} />
+                <span>Gestionar tarjeta</span>
               </Link>
-            )}
-            <Link
-              to="/mi-tarjeta"
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 text-white font-heading font-bold text-xs hover:bg-emerald-800 transition-colors shadow-2xs"
-            >
-              <QrCode size={13} />
-              <span>Gestionar tarjeta</span>
-            </Link>
+            </div>
           </div>
         </div>
-      </div>
+        {internalModalNode}
+      </>
     )
   }
 
@@ -346,20 +369,7 @@ export default function AccountReadinessCard({
         </div>
       </div>
 
-      {/* Modal interno cuando se usa en páginas sin handler propio (ej. Mis Trabajos) */}
-      {!onOpenWhatsAppVerify && readiness.profile && (
-        <WhatsAppVerificationModal
-          isOpen={internalWaModalOpen}
-          onClose={() => {
-            setInternalWaModalOpen(false)
-            void readiness.refresh()
-          }}
-          profileId={readiness.profile.id}
-          phone={readiness.whatsappPhone || ''}
-          profileName={readiness.profile.name}
-          profileSlug={readiness.profile.slug}
-        />
-      )}
+      {internalModalNode}
     </section>
   )
 }

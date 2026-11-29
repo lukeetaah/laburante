@@ -159,3 +159,16 @@ test('describeProfileVisibility y describeCardVisibility devuelven etiquetas cla
   assert.equal(describeCardVisibility('error'), 'Error al consultar tarjeta')
   assert.equal(describeCardVisibility('not_created'), 'Sin tarjeta')
 })
+
+test('regresión filtro tarjetas: tarjeta publicada entra en publicada (Tarjeta visible) y queda excluida de sin_tarjeta', () => {
+  const statusWithCard = classifyCardVisibility('activo', { card_key: 'k8m2p9x4w7', config: { enabled: true } })
+  const statusWithoutCard = classifyCardVisibility('activo', null)
+
+  assert.equal(statusWithCard, 'published')
+  assert.equal(matchesCardVisibilityFilter(statusWithCard, 'publicada'), true)
+  assert.equal(matchesCardVisibilityFilter(statusWithCard, 'sin_tarjeta'), false)
+
+  assert.equal(statusWithoutCard, 'not_created')
+  assert.equal(matchesCardVisibilityFilter(statusWithoutCard, 'sin_tarjeta'), true)
+  assert.equal(matchesCardVisibilityFilter(statusWithoutCard, 'publicada'), false)
+})

@@ -357,6 +357,38 @@ export default function Admin() {
               map.set(row.profile_id, { card_key: row.card_key || null, config: row.config || null })
             }
           }
+          // Respaldo seguro si la política RLS administrativa aún no está aplicada en la base:
+          // get_public_digital_card (SECURITY DEFINER) permite detectar tarjetas publicadas activas.
+          if (allCombined.length > 1 && map.size <= 1) {
+            const activeCandidates = allCombined.filter(
+              (p: any) => p.status === 'activo' && typeof p.slug === 'string' && p.slug.trim() && !map.has(p.id)
+            )
+            const batchSize = 10
+            for (let i = 0; i < activeCandidates.length; i += batchSize) {
+              const batch = activeCandidates.slice(i, i + batchSize)
+              const resolved = await Promise.all(
+                batch.map(async (p: any) => {
+                  try {
+                    const { data: cardData, error: cardRpcErr } = await (supabase.rpc as any)(
+                      'get_public_digital_card',
+                      { p_identifier: p.slug }
+                    )
+                    if (!cardRpcErr && cardData?.card_key) {
+                      return { profileId: p.id as string, cardKey: String(cardData.card_key) }
+                    }
+                  } catch {
+                    // Ignorar error individual para no bloquear el resto del lote
+                  }
+                  return null
+                })
+              )
+              for (const item of resolved) {
+                if (item) {
+                  map.set(item.profileId, { card_key: item.cardKey, config: { enabled: true } })
+                }
+              }
+            }
+          }
           return { map, error: null as string | null }
         } catch (err: any) {
           return { map: new Map<string, CardRecordForAdmin>(), error: err?.message || 'Error al consultar profile_cards.' }
