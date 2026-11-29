@@ -1,70 +1,38 @@
+import { adminCorsHeaders, adminJsonResponse, decodeVerifiedJwtClaims, SITE_URL } from '../_shared/admin-auth.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || ''
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || ''
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
-const SITE_URL = Deno.env.get('SITE_URL') || 'https://laburante.ar'
 
 const COOLDOWN_SECONDS = 60
 
-const ALLOWED_ORIGINS = new Set([
-  SITE_URL,
-  'https://laburante.ar',
-  'https://www.laburante.ar',
-  'http://localhost:5173',
-  'http://localhost:3000',
-])
-
-function isAllowedOrigin(origin: string): boolean {
-  if (!origin) return false
-  if (ALLOWED_ORIGINS.has(origin)) return true
-  try {
-    const url = new URL(origin)
-    return (
-      url.hostname === 'laburante.ar' ||
-      url.hostname.endsWith('.laburante.ar') ||
-      url.hostname.endsWith('.vercel.app')
-    )
-  } catch {
-    return false
-  }
+function corsHeaders(request: Request) {
+  return adminCorsHeaders(request)
 }
 
-function corsHeaders(origin: string | null) {
-  const allowOrigin = origin && isAllowedOrigin(origin) ? origin : SITE_URL
-  return {
-    'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-region, baggage, traceparent, tracestate, sentry-trace',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Content-Type': 'application/json',
-  }
-}
-
-function jsonResponse(body: Record<string, unknown>, status = 200, origin: string | null = null) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: corsHeaders(origin),
-  })
+function jsonResponse(body: Record<string, unknown>, status = 200, request?: Request) {
+  if (request) return adminJsonResponse(request, body, status)
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
 Deno.serve(async (req) => {
-  const origin = req.headers.get('Origin')
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders(origin) })
+    return new Response('ok', { headers: corsHeaders(req) })
   }
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'method_not_allowed' }, 405, origin)
+    return jsonResponse({ error: 'method_not_allowed' }, 405, req)
   }
 
   try {
     if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
-      return jsonResponse({ error: 'server_configuration_error' }, 503, origin)
+      return jsonResponse({ error: 'server_configuration_error' }, 503, req)
     }
 
   // 1. Validar autenticación de admin llamante
   const authHeader = req.headers.get('Authorization')
   if (!authHeader) {
-    return jsonResponse({ error: 'unauthorized' }, 401, origin)
+    return jsonResponse({ error: 'unauthorized' }, 401, req)
   }
 
   const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -74,12 +42,12 @@ Deno.serve(async (req) => {
 
   const { data: authData, error: authError } = await userClient.auth.getUser()
   if (authError || !authData?.user) {
-    return jsonResponse({ error: 'unauthorized' }, 401, origin)
+    return jsonResponse({ error: 'unauthorized' }, 401, req)
   }
 
   const actorRole = (authData.user.app_metadata as Record<string, unknown>)?.role
   if (actorRole !== 'admin') {
-    return jsonResponse({ error: 'unauthorized_admin_access' }, 403, origin)
+    return jsonResponse({ error: 'unauthorized_admin_access' }, 403, req)
   }
 
   // 2. Parsear y validar payload (solo target_user_id)
@@ -87,31 +55,40 @@ Deno.serve(async (req) => {
   try {
     body = await req.json()
   } catch {
-    return jsonResponse({ error: 'invalid_json' }, 400, origin)
+    return jsonResponse({ error: 'invalid_json' }, 400, req)
   }
 
   const targetUserId = typeof body.target_user_id === 'string' ? body.target_user_id.trim() : ''
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId)) {
-    return jsonResponse({ error: 'invalid_user_id' }, 400, origin)
+    return jsonResponse({ error: 'invalid_user_id' }, 400, req)
   }
 
   const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
+  const { aal } = decodeVerifiedJwtClaims(authHeader)
+  const { data: callerAdminData } = await adminClient.auth.admin.getUserById(authData.user.id)
+  const callerFactors = Array.isArray((callerAdminData?.user as any)?.factors)
+    ? ((callerAdminData?.user as any).factors as Array<{ status: string }>)
+    : []
+  if (callerFactors.some((f) => f.status === 'verified') && aal !== 'aal2') {
+    return jsonResponse({ error: 'mfa_aal2_required' }, 403, req)
+  }
+
   // 3. Obtener el usuario objetivo directamente desde Auth en el server
   const { data: targetData, error: targetError } = await adminClient.auth.admin.getUserById(targetUserId)
   if (targetError || !targetData?.user) {
-    return jsonResponse({ error: 'user_not_found' }, 404, origin)
+    return jsonResponse({ error: 'user_not_found' }, 404, req)
   }
 
   const targetUser = targetData.user
   if (targetUser.email_confirmed_at) {
-    return jsonResponse({ error: 'user_already_confirmed' }, 400, origin)
+    return jsonResponse({ error: 'user_already_confirmed' }, 400, req)
   }
 
   if (!targetUser.email) {
-    return jsonResponse({ error: 'user_has_no_email' }, 400, origin)
+    return jsonResponse({ error: 'user_has_no_email' }, 400, req)
   }
 
   // 4. Validar Cooldown Server-Side (60 segundos)
@@ -128,7 +105,7 @@ Deno.serve(async (req) => {
       return jsonResponse({
         error: 'cooldown_active',
         remaining_seconds: remainingSeconds,
-      }, 429, origin)
+      }, 429, req)
     }
   }
 
@@ -155,8 +132,8 @@ Deno.serve(async (req) => {
 
     return jsonResponse({
       error: 'resend_delivery_failed',
-      message: resendError.message,
-    }, 502, origin)
+      message: 'No se pudo reenviar el correo de confirmación.',
+    }, 502, req)
   }
 
   // 6. Si tuvo éxito, registrar en tracking el reenvío manual exitoso y cooldown
@@ -176,11 +153,11 @@ Deno.serve(async (req) => {
   return jsonResponse({
     success: true,
     remaining_cooldown: COOLDOWN_SECONDS,
-  }, 200, origin)
-  } catch (err: any) {
+  }, 200, req)
+  } catch {
     return jsonResponse({
       error: 'internal_server_error',
-      message: err.message || 'Error inesperado en Edge Function.',
-    }, 500, origin)
+      message: 'Error inesperado en Edge Function.',
+    }, 500, req)
   }
 })

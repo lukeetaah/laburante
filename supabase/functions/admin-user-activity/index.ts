@@ -1,28 +1,15 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-
-const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || ''
-const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || ''
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
-const SITE_URL = Deno.env.get('SITE_URL') || 'https://laburante.ar'
+import { adminCorsHeaders, adminJsonResponse, verifyAdminSession } from '../_shared/admin-auth.ts'
 
 function cors(request: Request) {
-  const origin = request.headers.get('Origin') || ''
-  const allowed = origin === SITE_URL || origin === 'https://laburante.ar' || origin === 'https://www.laburante.ar' || origin.endsWith('.vercel.app')
   return {
-    'Access-Control-Allow-Origin': allowed ? origin : SITE_URL,
-    'Vary': 'Origin',
-    // The browser tracing integration adds these two headers for the configured
-    // Supabase origin. Keep this list explicit so authenticated requests pass
-    // the preflight without widening the allowed origin or request surface.
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, baggage, sentry-trace',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Content-Type': 'application/json',
+    ...adminCorsHeaders(request),
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-region, baggage, traceparent, tracestate, sentry-trace',
     'Cache-Control': 'no-store, max-age=0',
   }
 }
 
 function response(request: Request, body: Record<string, unknown>, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: cors(request) })
+  return adminJsonResponse(request, body, status)
 }
 
 Deno.serve(async (request) => {
@@ -31,20 +18,10 @@ Deno.serve(async (request) => {
   try {
     if (request.method === 'OPTIONS') return new Response('ok', { headers: cors(request) })
     if (request.method !== 'POST') return response(request, { error: 'method_not_allowed' }, 405)
-    if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !SUPABASE_SERVICE_ROLE_KEY) return response(request, { error: 'server_configuration_error' }, 503)
 
     stage = 'authentication'
-    const authorization = request.headers.get('Authorization') || ''
-    if (!authorization.startsWith('Bearer ')) return response(request, { error: 'unauthorized' }, 401)
-    const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      global: { headers: { Authorization: authorization } },
-      auth: { persistSession: false, autoRefreshToken: false },
-    })
-    const { data: authData, error: authError } = await userClient.auth.getUser()
-    if (authError || !authData.user) return response(request, { error: 'unauthorized' }, 401)
-
-    stage = 'authorization'
-    if ((authData.user.app_metadata as Record<string, unknown>)?.role !== 'admin') return response(request, { error: 'unauthorized_admin_access' }, 403)
+    const ctx = await verifyAdminSession(request)
+    if (!ctx.ok) return response(request, { error: ctx.error }, ctx.status)
     authorized = true
 
     stage = 'body_validation'
@@ -62,7 +39,7 @@ Deno.serve(async (request) => {
     if (profileIds.length === 0) return response(request, { status: 'ok', users: [], total: 0 })
 
     stage = 'rpc_query'
-    const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+    const admin = ctx.adminClient
     const { data: activityRows, error: activityError } = await admin.rpc('admin_get_last_sign_in_at', { target_user_ids: profileIds })
     if (activityError) return response(request, { error: 'auth_users_unavailable', diagnostic_code: 'RPC_QUERY_FAILED' }, 502)
     if (!Array.isArray(activityRows)) return response(request, { error: 'auth_users_unavailable', diagnostic_code: 'INVALID_ACTIVITY_RESPONSE' }, 502)

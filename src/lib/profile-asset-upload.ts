@@ -4,6 +4,7 @@ type UploadableProfileAsset = {
   name: string
   size: number
   type: string
+  arrayBuffer?: () => Promise<ArrayBuffer>
 }
 
 type StorageUploadOptions = {
@@ -113,6 +114,16 @@ function getUploadDetails(file: unknown, kind: ProfileAssetKind, bucket: string)
     )
   }
 
+  if (candidate.size <= 0) {
+    throw createProfileAssetError(
+      'El archivo seleccionado está vacío.',
+      'validation',
+      resource,
+      'empty_file',
+      bucket,
+    )
+  }
+
   const maxSize = kind === 'photo' ? 5 * 1024 * 1024 : 10 * 1024 * 1024
   if (candidate.size > maxSize) {
     throw createProfileAssetError(
@@ -179,6 +190,79 @@ export async function removeOwnedProfileAsset({
   return { removed: !error, error }
 }
 
+export function hasValidBinarySignature(bytes: Uint8Array, kind: ProfileAssetKind, contentType: string): boolean {
+  if (kind === 'photo') {
+    if (contentType === 'image/png') {
+      return bytes.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b)
+    }
+    if (contentType === 'image/jpeg') {
+      return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+    }
+    if (contentType === 'image/webp') {
+      return (
+        bytes.length >= 12 &&
+        bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+        bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+      )
+    }
+    return false
+  }
+
+  if (contentType === 'application/pdf') {
+    return bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d
+  }
+  if (contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 0x03 || bytes[2] === 0x05) && (bytes[3] === 0x04 || bytes[3] === 0x06)
+  }
+  if (contentType === 'application/msword') {
+    return (
+      bytes.length >= 8 &&
+      bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0 &&
+      bytes[4] === 0xa1 && bytes[5] === 0xb1 && bytes[6] === 0x1a && bytes[7] === 0xe1
+    )
+  }
+  if (contentType === 'text/plain' || contentType === 'text/csv') {
+    if (bytes.some((b) => b === 0x00)) return false
+    const sample = new TextDecoder('utf-8', { fatal: false }).decode(bytes.slice(0, 4096)).toLowerCase()
+    if (/<script[\s>]|<!doctype\s+html|<html[\s>]|<svg[\s>]/i.test(sample)) return false
+    return true
+  }
+  return false
+}
+
+async function sanitizePhotoInBrowser(file: UploadableProfileAsset, contentType: string): Promise<UploadableProfileAsset> {
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function' || typeof Blob === 'undefined') {
+    return file
+  }
+  try {
+    const bitmap = await createImageBitmap(file as unknown as Blob)
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      bitmap.close?.()
+      return file
+    }
+    ctx.drawImage(bitmap, 0, 0)
+    bitmap.close?.()
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, contentType, 0.92))
+    if (!blob) return file
+    if (typeof File !== 'undefined') {
+      return new File([blob], file.name, { type: contentType })
+    }
+    return blob as unknown as UploadableProfileAsset
+  } catch {
+    throw createProfileAssetError(
+      'No pudimos validar el contenido de la imagen. Elegí un archivo JPG, PNG o WebP válido.',
+      'validation',
+      'avatar',
+      'invalid_binary_signature',
+      'profile-photos',
+    )
+  }
+}
+
 export async function uploadProfileAsset({
   file,
   kind,
@@ -196,6 +280,27 @@ export async function uploadProfileAsset({
 
   const bucket = kind === 'photo' ? 'profile-photos' : 'profile-documents'
   const { file: uploadFile, extension, contentType } = getUploadDetails(file, kind, bucket)
+  let safeFile = uploadFile
+
+  if (typeof uploadFile.arrayBuffer === 'function') {
+    const buffer = await uploadFile.arrayBuffer()
+    const bytes = new Uint8Array(buffer)
+    if (!hasValidBinarySignature(bytes, kind, contentType)) {
+      throw createProfileAssetError(
+        kind === 'photo'
+          ? 'El archivo no coincide con una imagen JPG, PNG o WebP válida.'
+          : 'El contenido del documento no coincide con su extensión declarada.',
+        'validation',
+        kind === 'photo' ? 'avatar' : 'resume',
+        'invalid_binary_signature',
+        bucket,
+      )
+    }
+    if (kind === 'photo') {
+      safeFile = await sanitizePhotoInBrowser(uploadFile, contentType)
+    }
+  }
+
   const objectId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
@@ -203,7 +308,7 @@ export async function uploadProfileAsset({
 
   try {
     const bucketClient = storage.from(bucket)
-    const { error: uploadError } = await bucketClient.upload(path, uploadFile, {
+    const { error: uploadError } = await bucketClient.upload(path, safeFile, {
       upsert: false,
       contentType,
     })

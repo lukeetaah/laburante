@@ -1,4 +1,14 @@
 /// <reference types="node" />
+import { timingSafeEqual } from 'node:crypto'
+
+function isAuthorizedCron(authHeader: string, cronSecret: string): boolean {
+  if (!cronSecret || !authHeader) return false
+  const expected = `Bearer ${cronSecret}`
+  const a = Buffer.from(authHeader)
+  const b = Buffer.from(expected)
+  if (a.length !== b.length) return false
+  return timingSafeEqual(a, b)
+}
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET' && req.method !== 'POST') {
@@ -6,8 +16,8 @@ export default async function handler(req: any, res: any) {
   }
 
   const cronSecret = process.env.CRON_SECRET || ''
-  const authHeader = req.headers['authorization'] || ''
-  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+  const authHeader = String(req.headers['authorization'] || '')
+  if (!isAuthorizedCron(authHeader, cronSecret)) {
     return res.status(401).json({ error: 'Unauthorized' })
   }
 
@@ -119,7 +129,7 @@ export default async function handler(req: any, res: any) {
       expired_reviews: expiredReviewsCount,
       inactive_reminders: inactiveReminderResult,
     })
-  } catch (error: any) {
-    return res.status(500).json({ error: error.message || 'Cron execution failed' })
+  } catch {
+    return res.status(500).json({ error: 'Cron execution failed' })
   }
 }

@@ -1,27 +1,18 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { adminCorsHeaders, adminJsonResponse, decodeVerifiedJwtClaims } from '../_shared/admin-auth.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || ''
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || ''
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || ''
-const SITE_URL = Deno.env.get('SITE_URL') || 'https://laburante.ar'
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 function cors(request: Request) {
-  const origin = request.headers.get('Origin') || ''
-  const allowed = origin === SITE_URL || origin === 'https://laburante.ar' || origin === 'https://www.laburante.ar' || origin.endsWith('.vercel.app')
-  return {
-    'Access-Control-Allow-Origin': allowed ? origin : SITE_URL,
-    'Vary': 'Origin',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, baggage, sentry-trace',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Content-Type': 'application/json',
-    'Cache-Control': 'no-store, max-age=0',
-  }
+  return adminCorsHeaders(request)
 }
 
 function response(request: Request, body: Record<string, unknown>, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: cors(request) })
+  return adminJsonResponse(request, body, status)
 }
 
 /**
@@ -132,6 +123,16 @@ Deno.serve(async (request) => {
     const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     })
+
+    // Exigir AAL2 si la cuenta admin tiene factores MFA verificados
+    const { aal } = decodeVerifiedJwtClaims(authorization)
+    const { data: callerAdminData } = await admin.auth.admin.getUserById(authData.user.id)
+    const callerFactors = Array.isArray((callerAdminData?.user as any)?.factors)
+      ? ((callerAdminData?.user as any).factors as Array<{ status: string }>)
+      : []
+    if (callerFactors.some((f) => f.status === 'verified') && aal !== 'aal2') {
+      return response(request, { error: 'mfa_aal2_required' }, 403)
+    }
 
     // 3. Proteger la última cuenta administradora
     const { data: targetUserObj, error: targetUserErr } = await admin.auth.admin.getUserById(target_user_id)

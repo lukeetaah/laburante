@@ -40,7 +40,7 @@ export default function AuthNotifier() {
         const redirectTo = new URLSearchParams(window.location.search).get('redirect')
         fetchMyProfile().then((profile) => {
           const currentUser = useAuthStore.getState().user
-          const destination = redirectTo && redirectTo.startsWith('/')
+          const destination = redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//')
             ? redirectTo
             : useAuthStore.getState().isAdmin
               ? '/admin'

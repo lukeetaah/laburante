@@ -380,6 +380,11 @@ export const useAuthStore = create<AuthState>((set) => ({
         captureAppError(error, 'password_update_failed')
         return { error: 'No pudimos actualizar la contraseña. Volvé a abrir el enlace de recuperación e intentá nuevamente.' }
       }
+      if (useAuthStore.getState().isAdmin) {
+        import('@/lib/admin-mfa').then(({ recordAdminSecurityEvent }) => {
+          void recordAdminSecurityEvent('password_changed', 'success')
+        }).catch(() => {})
+      }
       return { error: null }
     } catch (err) {
       captureAppError(err, 'password_update_failed')
@@ -389,6 +394,10 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   signOut: async () => {
     try {
+      if (useAuthStore.getState().isAdmin) {
+        const { recordAdminSecurityEvent } = await import('@/lib/admin-mfa')
+        await recordAdminSecurityEvent('logout', 'success')
+      }
       await supabase.auth.signOut()
     } catch (e) {
       captureAppError(e, 'signout')
