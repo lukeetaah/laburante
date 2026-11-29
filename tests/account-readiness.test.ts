@@ -237,3 +237,40 @@ test('12. Regresión WhatsAppVerificationModal y AccountReadinessCard: evita rei
   )
 })
 
+test('13. Cuentas de solo búsqueda (buscar): sin QR, sin Público/Oculto, sin Puesta a punto y sin doble numerado en AccountReadinessCard', () => {
+  const readinessCard = fs.readFileSync(
+    new URL('../src/components/profile/AccountReadinessCard.tsx', import.meta.url),
+    'utf8'
+  )
+  const readinessHook = fs.readFileSync(
+    new URL('../src/hooks/useAccountReadiness.ts', import.meta.url),
+    'utf8'
+  )
+  const createProfile = fs.readFileSync(
+    new URL('../src/pages/CreateProfile.tsx', import.meta.url),
+    'utf8'
+  )
+  const profilePage = fs.readFileSync(
+    new URL('../src/pages/ProfilePage.tsx', import.meta.url),
+    'utf8'
+  )
+
+  assert.equal(
+    readinessCard.includes('de {readiness.totalSteps} pasos'),
+    false,
+    'AccountReadinessCard no debe mostrar doble numeración (0% y 0 de 2 pasos)'
+  )
+  assert.ok(
+    readinessHook.includes("resolvedIntent === 'buscar'"),
+    'useAccountReadiness debe marcar applicable=false para cuentas de solo búsqueda'
+  )
+  assert.ok(
+    createProfile.includes('isSeekerOnly') && createProfile.includes('!isEditing && !isSeekerOnly'),
+    'CreateProfile debe ocultar el opt-in de QR y desactivar Público/Privado para cuentas buscar'
+  )
+  assert.ok(
+    profilePage.includes('!isSeekerOnly') && profilePage.includes('modo Búsqueda'),
+    'ProfilePage debe ocultar QR y mostrar el modo Búsqueda claro'
+  )
+})
+

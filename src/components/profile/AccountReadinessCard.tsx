@@ -168,7 +168,7 @@ export default function AccountReadinessCard({
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
-            Puesta a punto · {readiness.completedCount} de {readiness.totalSteps} pasos
+            Puesta a punto
           </div>
           <h3 className="font-heading text-base sm:text-lg font-extrabold text-[var(--color-laburante-text)]">
             Prepará tu perfil para que puedan encontrarte y contactarte.

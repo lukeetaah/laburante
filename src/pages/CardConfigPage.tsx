@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth-store'
 import { useProfileStore } from '@/stores/profile-store'
+import { normalizeProfileIntent } from '@/lib/profile-publication'
 import DigitalCardView from '@/components/profile/DigitalCardView'
 import {
   detectAvailableCardFields,
@@ -309,6 +310,26 @@ export default function CardConfigPage() {
         <Link to="/crear-perfil" className="btn-dark inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold">
           Completar mi perfil ahora
         </Link>
+      </div>
+    )
+  }
+
+  if (normalizeProfileIntent(myProfile.intent) === 'buscar') {
+    return (
+      <div className="container mx-auto max-w-xl py-12 text-center space-y-4">
+        <QrCode size={40} className="mx-auto text-slate-400" />
+        <h1 className="font-heading text-xl font-bold">Tu cuenta está en modo Búsqueda</h1>
+        <p className="text-xs leading-relaxed text-[var(--color-laburante-text-secondary)]">
+          Como elegiste <strong>Buscar a alguien</strong>, tu perfil no aparece en búsquedas públicas ni utiliza tarjeta digital con QR. Si querés ofrecer tus servicios, cambiá tu intención desde Editar perfil.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <Link to="/crear-perfil" className="btn-dark inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold">
+            Cambiar intención en mi perfil
+          </Link>
+          <Link to="/buscar" className="inline-flex items-center gap-2 rounded-xl border border-[var(--color-laburante-border)] px-5 py-2.5 text-xs font-bold text-[var(--color-laburante-text)] hover:bg-[var(--color-laburante-surface-alt)]">
+            Ir a buscar
+          </Link>
+        </div>
       </div>
     )
   }

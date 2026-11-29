@@ -15,7 +15,7 @@ import { formatRating } from '@/lib/rating-format'
 import { isCompanyAccount } from '@/lib/account'
 import { formatModality } from '@/lib/profile-format'
 import { formatProfileLocation } from '@/lib/profile-location'
-import { isProviderProfile } from '@/lib/profile-publication'
+import { isProviderProfile, normalizeProfileIntent } from '@/lib/profile-publication'
 import { focusContextualElement } from '@/lib/contextual-navigation'
 import { getAuthorizedResumeUrl, resolveProfilePhotoUrl } from '@/lib/profile-assets'
 import { getPublicProfileContactHref, getPublicProfileContactLabel, getPublicProfileContacts } from '@/lib/contact-methods'
@@ -179,6 +179,9 @@ export default function ProfilePage() {
 
   const isCompanyViewer = isCompanyAccount(user, myProfile)
   const isPublicProvider = profile ? isProviderProfile(profile) : false
+  const isSeekerOnly = profile
+    ? normalizeProfileIntent(profile.intent) === 'buscar' && !isCompanyAccount(null, profile)
+    : false
   const openJobRequest = () => {
     trackProductEvent('request_started', { auth_required: !user })
     setJobRequestOpen(true)
@@ -376,31 +379,52 @@ export default function ProfilePage() {
           </div>
         )}
 
-      {/* Private Profile Banner */}
+      {/* Private / Seeker Profile Banner */}
       {profile.status === 'oculto' && (
         user?.id === profile.id ? (
-          <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-            <div className="flex items-start sm:items-center gap-3 text-xs sm:text-sm">
-              <EyeOff size={20} className="text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
-              <div>
-                <p className="font-bold text-amber-900">Tu perfil está en modo PRIVADO / PAUSADO</p>
-                <p className="text-amber-800 text-xs mt-0.5">
-                  No aparecés en las búsquedas ni categorías de LABURANTE. Podés reactivarlo cuando quieras para volver a recibir consultas.
-                </p>
+          isSeekerOnly ? (
+            <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 text-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-start sm:items-center gap-3 text-xs sm:text-sm">
+                <EyeOff size={20} className="text-slate-600 shrink-0 mt-0.5 sm:mt-0" />
+                <div>
+                  <p className="font-bold text-slate-900">Tu cuenta está en modo Búsqueda (no visible públicamente)</p>
+                  <p className="text-slate-700 text-xs mt-0.5">
+                    Como elegiste <strong>Buscar a alguien</strong>, tu perfil no aparece en búsquedas públicas ni usa tarjeta QR. Si querés ofrecer tus servicios, cambiá la intención desde Editar perfil.
+                  </p>
+                </div>
               </div>
+              <Link
+                to="/crear-perfil"
+                className="py-2.5 px-4 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 font-heading font-bold text-xs shrink-0 transition-colors shadow-2xs flex items-center justify-center gap-1.5"
+              >
+                <Edit3 size={14} />
+                <span>Cambiar intención</span>
+              </Link>
             </div>
-            <button
-              type="button"
-              onClick={async () => {
-                await updateProfileVisibility(profile.id, 'activo')
-                fetchProfileBySlug(profile.slug)
-              }}
-              className="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-heading font-bold text-xs shrink-0 transition-colors shadow-2xs cursor-pointer flex items-center justify-center gap-1.5"
-            >
-              <Eye size={14} />
-              <span>Hacer público ahora</span>
-            </button>
-          </div>
+          ) : (
+            <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-start sm:items-center gap-3 text-xs sm:text-sm">
+                <EyeOff size={20} className="text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+                <div>
+                  <p className="font-bold text-amber-900">Tu perfil está en modo PRIVADO / PAUSADO</p>
+                  <p className="text-amber-800 text-xs mt-0.5">
+                    No aparecés en las búsquedas ni categorías de LABURANTE. Podés reactivarlo cuando quieras para volver a recibir consultas.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await updateProfileVisibility(profile.id, 'activo')
+                  fetchProfileBySlug(profile.slug)
+                }}
+                className="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-heading font-bold text-xs shrink-0 transition-colors shadow-2xs cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <Eye size={14} />
+                <span>Hacer público ahora</span>
+              </button>
+            </div>
+          )
         ) : (
           <div className="p-4 sm:p-5 rounded-2xl bg-gray-50 border border-gray-200 text-gray-800 flex items-center gap-3 text-xs sm:text-sm">
             <EyeOff size={20} className="text-gray-500 shrink-0" />
@@ -461,8 +485,8 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {/* Tarjeta digital compacta a la derecha del perfil */}
-          {digitalCard && (isPublicProvider || isOwnProfile) && (
+          {/* Tarjeta digital compacta a la derecha del perfil (solo cuentas proveedoras) */}
+          {digitalCard && !isSeekerOnly && (isPublicProvider || isOwnProfile) && (
             <div className="w-full max-w-[410px] lg:max-w-none mx-auto lg:mx-0 space-y-2.5">
               <DigitalCardView
                 name={digitalCard.name}
@@ -527,13 +551,15 @@ export default function ProfilePage() {
                 onOpenWhatsAppVerify={() => setWhatsAppVerifyOpen(true)}
               />
               <EmailPreferencesToggle variant="inline" />
-              <Link
-                to="/mi-tarjeta"
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface-alt)] px-4 py-3 text-xs font-bold text-[var(--color-laburante-text)] hover:bg-[var(--color-laburante-border)] transition-colors w-full"
-              >
-                <QrCode size={15} className="text-[var(--color-laburante-accent)]" />
-                Configurar mi tarjeta digital y código QR
-              </Link>
+              {!isSeekerOnly && (
+                <Link
+                  to="/mi-tarjeta"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface-alt)] px-4 py-3 text-xs font-bold text-[var(--color-laburante-text)] hover:bg-[var(--color-laburante-border)] transition-colors w-full"
+                >
+                  <QrCode size={15} className="text-[var(--color-laburante-accent)]" />
+                  Configurar mi tarjeta digital y código QR
+                </Link>
+              )}
             </div>
           )}
           {!isPublicProvider && !isOwnProfile && (

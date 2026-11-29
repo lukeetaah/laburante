@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '@/stores/auth-store'
 import { useProfileStore, type ProfileWithDetails } from '@/stores/profile-store'
 import { isCompanyAccount } from '@/lib/account'
+import { normalizeProfileIntent } from '@/lib/profile-publication'
 import { fetchDigitalCardConfigResult } from '@/lib/digital-card'
 import { supabase } from '@/lib/supabase'
 import {
@@ -53,7 +54,8 @@ export function useAccountReadiness(): UseAccountReadinessResult {
 
       if (seq !== requestSeqRef.current) return
 
-      if (isCompanyAccount(user, profile)) {
+      const resolvedIntent = normalizeProfileIntent(profile?.intent || user.user_metadata?.intent)
+      if (isCompanyAccount(user, profile) || resolvedIntent === 'buscar') {
         setApplicable(false)
         setResolvedProfile(profile)
         setState(computeAccountReadiness(profile, null, null, { loading: false }))

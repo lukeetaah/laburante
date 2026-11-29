@@ -75,7 +75,9 @@ export default function CreateProfile() {
   const isPublishedProvider = myProfile ? isProviderProfile(myProfile) : false
   const isCompletingProviderProfile = !isEditing || (myProfile ? !hasProviderContent(myProfile) : true)
   const declaredIntent = normalizeProfileIntent(myProfile?.intent) || normalizeProfileIntent(user?.user_metadata?.intent)
-  const hasProviderIntent = declaredIntent === 'ofrecer' || declaredIntent === 'ambas'
+  const effectiveIntent = intent ?? declaredIntent
+  const hasProviderIntent = effectiveIntent === 'ofrecer' || effectiveIntent === 'ambas'
+  const isSeekerOnly = effectiveIntent === 'buscar' && (myProfile?.account_type || user?.user_metadata?.account_type) !== 'empresa'
 
   useEffect(() => {
     if (!user) return
@@ -394,8 +396,8 @@ export default function CreateProfile() {
         hybrid_presencial_pct: shouldPersistHybridPercentages ? hybridPresencialPct : null,
         hybrid_remoto_pct: shouldPersistHybridPercentages ? hybridRemotoPct : null,
         disponibilidad,
-        status,
-        intent,
+        status: isSeekerOnly ? 'oculto' : status,
+        intent: effectiveIntent,
         skills: sanitizedSkills,
         services: sanitizedServices,
         contact_methods: sanitizedContactMethods,
@@ -450,8 +452,8 @@ export default function CreateProfile() {
             return
           }
 
-          // Si el usuario eligió activar su Tarjeta Digital en el onboarding, la guardamos con su configuración inicial
-          if (!isEditing && activateDigitalCard) {
+          // Si el usuario eligió activar su Tarjeta Digital en el onboarding, la guardamos con su configuración inicial (solo cuentas proveedoras)
+          if (!isEditing && activateDigitalCard && !isSeekerOnly) {
             try {
               const createdProfile = await fetchMyProfile()
               if (createdProfile) {
@@ -740,9 +742,14 @@ export default function CreateProfile() {
                   <button
                     key={value}
                     type="button"
-                    onClick={() => setIntent(value)}
+                    onClick={() => {
+                      setIntent(value)
+                      if (value === 'buscar') {
+                        setActivateDigitalCard(false)
+                      }
+                    }}
                     className={`p-3 rounded-2xl border text-left transition-colors ${
-                      intent === value
+                      effectiveIntent === value
                         ? 'border-[var(--color-laburante-indigo)] bg-indigo-50/70 ring-2 ring-indigo-500/20'
                         : 'border-[var(--color-laburante-border)] hover:bg-[var(--color-laburante-surface-alt)]'
                     }`}
@@ -753,53 +760,67 @@ export default function CreateProfile() {
                 ))}
               </div>
               <p className="mt-2 text-[11px] text-[var(--color-laburante-text-muted)]">
-                Buscar nunca aparece como proveedor. Ofrecer y Ambas pueden aparecer aunque falten datos; completá el perfil para mejorar tus chances.
+                La intención define si tu perfil aparece en búsquedas públicas: <strong>Buscar a alguien</strong> no tiene visibilidad pública ni tarjeta QR; <strong>Ofrecer mi trabajo</strong> y <strong>Ambas cosas</strong> sí te hacen visible en el buscador.
               </p>
             </div>
           )}
 
-          {/* Visibility: Public vs Private */}
+          {/* Visibility: Public vs Private (desactivado para cuentas de solo búsqueda) */}
           <div className="pt-3 mt-2 border-t border-[var(--color-laburante-border)]">
             <label className="block text-xs font-semibold text-[var(--color-laburante-text)] mb-2">
               Visibilidad de tu perfil en LABURANTE
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setStatus('activo')}
-                className={`p-3.5 rounded-2xl border text-left transition-colors flex items-start gap-3 cursor-pointer ${
-                  status === 'activo'
-                    ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950 ring-2 ring-emerald-500/20 shadow-2xs'
-                    : 'border-[var(--color-laburante-border)] hover:bg-[var(--color-laburante-surface-alt)] text-[var(--color-laburante-text-secondary)]'
-                }`}
-              >
-                <Eye size={18} className={status === 'activo' ? 'text-emerald-600 mt-0.5 shrink-0' : 'text-gray-400 mt-0.5 shrink-0'} />
-                <div>
-                  <p className="font-heading font-bold text-xs">🟢 Público (Activo)</p>
-                  <p className="text-[11px] leading-relaxed mt-0.5 opacity-80">
-                    Aparece en búsquedas y categorías. Nuevos clientes pueden encontrarte y pedirte presupuestos.
+            {isSeekerOnly ? (
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 text-slate-800 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <EyeOff size={16} className="text-slate-600 shrink-0" />
+                  <p className="font-heading font-bold text-xs text-slate-900">
+                    Cuenta en modo Búsqueda (no aparece en búsquedas públicas)
                   </p>
                 </div>
-              </button>
+                <p className="text-[11px] leading-relaxed text-slate-700">
+                  La opción <strong>Público / Privado</strong> está desactivada porque elegiste <strong>Buscar a alguien</strong>. Esa elección de intención es la que define tu visibilidad: las cuentas de búsqueda no se muestran en el directorio ni tienen tarjeta QR pública. Si en algún momento querés ofrecer tu trabajo, cambiá la intención de arriba a <strong>Ofrecer mi trabajo</strong> o <strong>Ambas cosas</strong>.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setStatus('activo')}
+                  className={`p-3.5 rounded-2xl border text-left transition-colors flex items-start gap-3 cursor-pointer ${
+                    status === 'activo'
+                      ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950 ring-2 ring-emerald-500/20 shadow-2xs'
+                      : 'border-[var(--color-laburante-border)] hover:bg-[var(--color-laburante-surface-alt)] text-[var(--color-laburante-text-secondary)]'
+                  }`}
+                >
+                  <Eye size={18} className={status === 'activo' ? 'text-emerald-600 mt-0.5 shrink-0' : 'text-gray-400 mt-0.5 shrink-0'} />
+                  <div>
+                    <p className="font-heading font-bold text-xs">🟢 Público (Activo)</p>
+                    <p className="text-[11px] leading-relaxed mt-0.5 opacity-80">
+                      Aparece en búsquedas y categorías. Nuevos clientes pueden encontrarte y pedirte presupuestos.
+                    </p>
+                  </div>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setStatus('oculto')}
-                className={`p-3.5 rounded-2xl border text-left transition-colors flex items-start gap-3 cursor-pointer ${
-                  status === 'oculto'
-                    ? 'border-amber-300 bg-amber-50/70 text-amber-950 ring-2 ring-amber-500/20 shadow-2xs'
-                    : 'border-[var(--color-laburante-border)] hover:bg-[var(--color-laburante-surface-alt)] text-[var(--color-laburante-text-secondary)]'
-                }`}
-              >
-                <EyeOff size={18} className={status === 'oculto' ? 'text-amber-600 mt-0.5 shrink-0' : 'text-gray-400 mt-0.5 shrink-0'} />
-                <div>
-                  <p className="font-heading font-bold text-xs">🔒 Privado / Pausado</p>
-                  <p className="text-[11px] leading-relaxed mt-0.5 opacity-80">
-                    Dejás de aparecer en el buscador. Ideal si tenés la agenda llena o estás de vacaciones sin borrar tu cuenta.
-                  </p>
-                </div>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setStatus('oculto')}
+                  className={`p-3.5 rounded-2xl border text-left transition-colors flex items-start gap-3 cursor-pointer ${
+                    status === 'oculto'
+                      ? 'border-amber-300 bg-amber-50/70 text-amber-950 ring-2 ring-amber-500/20 shadow-2xs'
+                      : 'border-[var(--color-laburante-border)] hover:bg-[var(--color-laburante-surface-alt)] text-[var(--color-laburante-text-secondary)]'
+                  }`}
+                >
+                  <EyeOff size={18} className={status === 'oculto' ? 'text-amber-600 mt-0.5 shrink-0' : 'text-gray-400 mt-0.5 shrink-0'} />
+                  <div>
+                    <p className="font-heading font-bold text-xs">🔒 Privado / Pausado</p>
+                    <p className="text-[11px] leading-relaxed mt-0.5 opacity-80">
+                      Dejás de aparecer en el buscador. Ideal si tenés la agenda llena o estás de vacaciones sin borrar tu cuenta.
+                    </p>
+                  </div>
+                </button>
+              </div>
+            )}
           </div>
         </section>
 
@@ -1236,8 +1257,8 @@ export default function CreateProfile() {
           </label>
         </section>
 
-        {/* Opt-in Tarjeta Digital en onboarding (solo nuevos perfiles) */}
-        {!isEditing && (
+        {/* Opt-in Tarjeta Digital en onboarding (solo nuevos perfiles que ofrecen servicios) */}
+        {!isEditing && !isSeekerOnly && (
           <section className="p-5 sm:p-6 rounded-3xl border border-indigo-200 bg-indigo-50/40 space-y-3">
             <div className="flex items-start gap-2.5">
               <QrCode size={18} className="text-[var(--color-laburante-indigo)] shrink-0 mt-0.5" />

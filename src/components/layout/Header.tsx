@@ -211,7 +211,7 @@ export default function Header() {
                 <User size={14} className="shrink-0 text-[var(--color-laburante-accent)]" />
                 <span className="truncate">{displayName}</span>
               </Link>
-              {!companyAccount && myProfile && (
+              {!companyAccount && myProfile && declaredIntent !== 'buscar' && (
                 <Link
                   to="/mi-tarjeta"
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface-alt)] text-xs font-medium text-[var(--color-laburante-text-secondary)] hover:text-[var(--color-laburante-text)] hover:bg-[var(--color-laburante-border)] transition-colors"
@@ -333,7 +333,7 @@ export default function Header() {
                     <Link to={accountPath} onClick={closeMenu} className={mobileLinkClass(accountPath)}>
                       <User size={17} aria-hidden="true" /> {companyAccount ? 'Espacio Empresa' : 'Mi perfil profesional'}
                     </Link>
-                    {!companyAccount && myProfile && (
+                    {!companyAccount && myProfile && declaredIntent !== 'buscar' && (
                       <Link to="/mi-tarjeta" onClick={closeMenu} className={mobileLinkClass('/mi-tarjeta')}>
                         <QrCode size={17} aria-hidden="true" /> Mi tarjeta LABURANTE
                       </Link>
