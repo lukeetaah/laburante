@@ -103,7 +103,24 @@ que permite al administrador activar o quitar el plan Pago desde el panel.
 
 ---
 
-## Licencia y Créditos
 
-LABURANTE es una obra y producto social del universo creativo de **Lukson Arts**.
-Desarrollado para la comunidad de trabajadores y usuarios de la República Argentina.
+## Licencia y propiedad intelectual
+
+El código fuente de LABURANTE se publica bajo la **GNU Affero General Public License v3.0 (AGPL-3.0)**, cuyo texto completo se encuentra en [`LICENSE`](LICENSE). Cualquier persona puede utilizar, estudiar, modificar y redistribuir el software siempre que respete las condiciones de esa licencia. La AGPL-3.0 permite usos comerciales del software.
+
+Cuando una versión modificada se ofrece como servicio a través de una red, deben cumplirse las obligaciones aplicables de la sección 13 de la AGPL-3.0, incluida la oferta de acceso al código fuente correspondiente en los términos previstos por esa sección.
+
+La licencia del código no transfiere ni concede derechos sobre la marca LABURANTE, su nombre comercial, logotipo, identidad visual ni sus aplicaciones, ni sobre el dominio `laburante.ar`. Estos elementos quedan fuera del alcance de la licencia del software. Tampoco forman parte de la licencia del software los contenidos institucionales y materiales de comunicación, los perfiles, datos personales y contenidos aportados por los usuarios, ni cualquier otro derecho de propiedad intelectual que no forme parte del código fuente expresamente licenciado.
+
+La información registral de la marca se incorpora únicamente con carácter informativo:
+
+- **Marca:** LABURANTE
+- **INPI - Expediente:** 3989259
+- **Estado:** Concedida
+- **Disposición:** DI-2026-406-APN-DNM#INPI
+- **Fecha de disposición:** 16/11/2026
+- **Vencimiento informado:** 16/11/2036
+
+Estos datos no describen ni permiten inferir el alcance de la concesión respecto de clases, productos o servicios no indicados aquí. Para una explicación breve y separada sobre la marca y la identidad del proyecto, consultá [`TRADEMARKS.md`](TRADEMARKS.md).
+
+Las dependencias, bibliotecas, assets y demás componentes de terceros conservan sus propias licencias y avisos aplicables. Este README no modifica esas condiciones.
