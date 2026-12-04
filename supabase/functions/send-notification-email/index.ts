@@ -101,8 +101,9 @@ function emailHtml(notification: Notification, link: string | null) {
   const label = typeLabels[notification.type] || typeLabels.system
   const title = escapeHtml(notification.title.slice(0, 180))
   const message = escapeHtml(notification.message.slice(0, 2400))
+  const ctaLabel = notification.link === '/crear-perfil' ? 'Continuar mi perfil' : 'Ver en LABURANTE'
   const cta = link
-    ? `<p style="margin:24px 0"><a href="${escapeHtml(link)}" style="display:inline-block;background:#202936;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700">Ver en LABURANTE</a></p>`
+    ? `<p style="margin:24px 0"><a href="${escapeHtml(link)}" style="display:inline-block;background:#202936;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700">${ctaLabel}</a></p>`
     : ''
   return `<!doctype html><html><body style="margin:0;background:#f5f5f0;color:#202936;font-family:Arial,sans-serif"><div style="max-width:560px;margin:0 auto;padding:28px 18px"><div style="background:#fff;border:1px solid #e4e4dc;border-radius:12px;padding:28px"><p style="margin:0 0 20px;font-size:12px;font-weight:700;letter-spacing:.08em">LABURANTE</p><p style="margin:0 0 10px;color:#5b6470;font-size:13px">${escapeHtml(label)}</p><h1 style="margin:0;font-size:22px;line-height:1.25">${title}</h1><p style="margin:16px 0 0;font-size:15px;line-height:1.6">${message}</p>${cta}</div><p style="margin:16px 4px 0;color:#6b7280;font-size:11px;line-height:1.5">Recibís este email porque tenés activadas las notificaciones de LABURANTE. Podés desactivarlas desde tu perfil.</p></div></body></html>`
 }

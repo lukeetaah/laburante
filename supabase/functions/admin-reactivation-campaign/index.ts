@@ -6,8 +6,8 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '
 const SITE_URL = Deno.env.get('SITE_URL') || 'https://laburante.ar'
 
 const AUDIENCES = {
-  auth_without_profile: { label: 'cuentas con Auth pero sin perfil', title: 'Completá tu perfil en LABURANTE', message: 'Tu cuenta ya está creada. Completá tu perfil para que podamos mostrar lo que hacés y otras personas puedan encontrarte.' },
-  profile_incomplete: { label: 'perfiles con datos incompletos', title: 'Terminá de completar tu perfil en LABURANTE', message: 'Tu perfil quedó iniciado, pero todavía faltan algunos datos importantes. Completalo para que puedan encontrarte y contactarte.' },
+  auth_without_profile: { label: 'cuentas con Auth pero sin perfil', title: 'Tu perfil te está esperando en LABURANTE', message: 'Tu cuenta ya está creada. Cuando quieras, podés terminar tu perfil y contar qué hacés para que más personas puedan encontrarte. Si te parece bien, podés continuar desde el botón de abajo.' },
+  profile_incomplete: { label: 'perfiles con datos incompletos', title: 'Podés completar tu perfil en LABURANTE', message: 'Ya diste algunos pasos. Si te queda un momento, podés completar los datos que faltan para que tu perfil sea más claro y otras personas sepan cómo contactarte. Podés continuar desde el botón de abajo.' },
   inactive_profile: { label: 'perfiles sin actividad reciente', title: 'Volvé a activar tu perfil en LABURANTE', message: 'Revisá tus servicios y datos, y compartí tu perfil desde LABURANTE para que puedan encontrarte nuevamente.' },
 } as const
 
