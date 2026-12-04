@@ -1345,6 +1345,10 @@ export default function Admin() {
 
   const handleSendReactivationCampaign = async () => {
     if (!reactivationCampaign?.campaign_id || reactivationCampaignSending) return
+    if (!['auth_without_profile', 'profile_incomplete', 'inactive_profile'].includes(reactivationCampaign.audience)) {
+      setActionMessage('La vista previa quedó desactualizada. Volvé a calcular los destinatarios antes de enviar.')
+      return
+    }
     const recipients = Array.isArray(reactivationCampaign.recipients) ? reactivationCampaign.recipients : []
     const emailRecipients = recipients.filter((recipient: any) => recipient.email_enabled && recipient.email)
     const sample = emailRecipients.slice(0, 3).map((recipient: any) => `${recipient.name} <${recipient.email}>`).join('\n')
@@ -1354,7 +1358,7 @@ export default function Admin() {
     setReactivationCampaignSending(true)
     setActionMessage(null)
     try {
-      const { data, error } = await supabase.functions.invoke('admin-reactivation-campaign', { body: { mode: 'send', campaign_id: reactivationCampaign.campaign_id, send_email: true } })
+      const { data, error } = await supabase.functions.invoke('admin-reactivation-campaign', { body: { mode: 'send', audience: reactivationCampaign.audience, campaign_id: reactivationCampaign.campaign_id, send_email: true } })
       if (error || data?.error) throw new Error(data?.error || error?.message || 'No se pudo enviar la campaña.')
       setReactivationCampaign(data)
       const result = data.result || {}

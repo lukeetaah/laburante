@@ -20,6 +20,8 @@ test('recovery campaign has separate production audiences and preview recipients
   assert.match(campaign, /Podés completar tu perfil en LABURANTE/)
   assert.match(adminPage, /handlePreviewReactivationCampaign\('auth_without_profile'\)/)
   assert.match(adminPage, /handlePreviewReactivationCampaign\('profile_incomplete'\)/)
+  assert.match(adminPage, /audience: reactivationCampaign\.audience/)
+  assert.match(campaign, /audience_required/)
 })
 
 test('email delivery supports Auth-only recovery accounts and remains idempotent', () => {

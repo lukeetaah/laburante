@@ -96,7 +96,8 @@ Deno.serve(async (request) => {
   let body: { mode?: unknown; campaign_id?: unknown; send_email?: unknown; audience?: unknown }
   try { body = await request.json() } catch { return json(request, { error: 'invalid_json' }, 400) }
   const mode = body.mode === 'send' ? 'send' : 'preview'
-  const audience = Object.prototype.hasOwnProperty.call(AUDIENCES, body.audience) ? body.audience as Audience : 'inactive_profile'
+  if (!Object.prototype.hasOwnProperty.call(AUDIENCES, body.audience)) return json(request, { error: 'audience_required' }, 400)
+  const audience = body.audience as Audience
   const campaignId = validUuid(body.campaign_id) ? body.campaign_id : crypto.randomUUID()
   const content = AUDIENCES[audience]
   const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
