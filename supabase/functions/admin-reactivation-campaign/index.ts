@@ -18,7 +18,7 @@ type Candidate = { id: string; name: string; email: string | null; slug: string 
 function headers(request: Request) {
   const origin = request.headers.get('Origin') || ''
   const allowed = origin === SITE_URL || origin === 'https://laburante.ar' || origin === 'https://www.laburante.ar' || origin.endsWith('.vercel.app') || origin === 'http://localhost:5173' || origin === 'http://localhost:3000' || origin === 'http://127.0.0.1:5173' || origin === 'http://127.0.0.1:3000'
-  return { 'Access-Control-Allow-Origin': allowed ? origin : SITE_URL, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Content-Type': 'application/json' }
+  return { 'Access-Control-Allow-Origin': allowed ? origin : SITE_URL, 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-region, baggage, traceparent, tracestate, sentry-trace, x-cron-secret, x-supabase-api-version', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Content-Type': 'application/json' }
 }
 function json(request: Request, body: Record<string, unknown>, status = 200) { return new Response(JSON.stringify(body), { status, headers: headers(request) }) }
 function validUuid(value: unknown): value is string { return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) }
