@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth-store'
 import { useProfileStore, type AccountDeletionRecord } from '@/stores/profile-store'
@@ -91,6 +91,12 @@ import {
 } from '@/lib/admin-profiles-view'
 import ProvincePresenceMap from '@/components/admin/ProvincePresenceMap'
 import GrowthCohorts from '@/components/admin/GrowthCohorts'
+import {
+  classifyAdminRecovery,
+  describeAdminRecoveryCategory,
+  type AdminAuthAccountRow,
+  type AdminRecoveryCategory,
+} from '@/lib/admin-recovery'
 
 function isValidPhotoUrl(photo: string): boolean {
   if (typeof photo !== 'string') return false
@@ -120,6 +126,23 @@ const REASON_LABELS: Record<string, string> = {
 // La disponibilidad de la Edge Function debe confirmarse en Supabase antes
 // de habilitar una acción destructiva desde el panel.
 const ADMIN_ACCOUNT_DELETE_AVAILABLE = true
+const ADMIN_LOAD_TIMEOUT_MS = 15000
+
+function withTimeout<T>(promise: PromiseLike<T>, timeoutMs = ADMIN_LOAD_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timeout = window.setTimeout(() => reject(new Error('admin_data_load_timeout')), timeoutMs)
+    Promise.resolve(promise).then(
+      (value) => {
+        window.clearTimeout(timeout)
+        resolve(value)
+      },
+      (error) => {
+        window.clearTimeout(timeout)
+        reject(error)
+      },
+    )
+  })
+}
 
 export default function Admin() {
   const { user, isAdmin, loading: authLoading } = useAuthStore()
@@ -128,7 +151,6 @@ export default function Admin() {
     fetchPendingWhatsAppVerifications,
     adminApproveWhatsAppVerification,
     adminRejectWhatsAppVerification,
-    fetchUnconfirmedRegistrations,
     adminResendUserVerification,
     adminTriggerRemindersBatch,
     adminCleanupAbandonedAccounts,
@@ -136,7 +158,7 @@ export default function Admin() {
 
   const [searchParams] = useSearchParams()
   const initialUrlTab = searchParams.get('tab')
-  const validTabs = ['analytics', 'engagement', 'presence', 'jobs', 'verifications', 'confirmations', 'support', 'reports', 'profiles', 'companies', 'company_ops', 'reviews', 'deletions', 'audit', 'legal', 'settings'] as const
+  const validTabs = ['analytics', 'recovery', 'engagement', 'presence', 'jobs', 'verifications', 'confirmations', 'support', 'reports', 'profiles', 'companies', 'company_ops', 'reviews', 'deletions', 'audit', 'legal', 'settings'] as const
   type AdminTab = typeof validTabs[number]
   const [activeTab, setActiveTab] = useState<AdminTab | null>(
     validTabs.includes(initialUrlTab as any) ? (initialUrlTab as AdminTab) : null
@@ -175,7 +197,7 @@ export default function Admin() {
   const [profilesSort, setProfilesSort] = useState<AdminProfilesSort>('created_recent')
   const [cleanupSimulating, setCleanupSimulating] = useState(false)
   const [cleanupResults, setCleanupResults] = useState<any[] | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [actionMessage, setActionMessage] = useState<string | null>(null)
   const [editingProfile, setEditingProfile] = useState<any | null>(null)
   const [editingResumeUrl, setEditingResumeUrl] = useState<string | null>(null)
@@ -236,6 +258,13 @@ export default function Admin() {
     modality: string
     status: string
   }>({ scheduled_at: '', location_or_link: '', notes: '', modality: 'virtual', status: 'propuesta' })
+  const [authUsers, setAuthUsers] = useState<AdminAuthAccountRow[]>([])
+  const [authUsersLoaded, setAuthUsersLoaded] = useState(false)
+  const [recoveryFilter, setRecoveryFilter] = useState<'todos' | AdminRecoveryCategory>('todos')
+  const [dashboardError, setDashboardError] = useState<string | null>(null)
+  const [dashboardWarning, setDashboardWarning] = useState<string | null>(null)
+  const [lastSuccessfulLoadAt, setLastSuccessfulLoadAt] = useState<string | null>(null)
+  const loadRequestRef = useRef(0)
 
   useEffect(() => {
     if (!selectedJob) return
@@ -253,13 +282,16 @@ export default function Admin() {
   }, [operationalSettings.officialWhatsApp])
 
   const loadData = async () => {
+    const requestId = ++loadRequestRef.current
     addAppBreadcrumb('admin_data_load_started')
     setLoading(true)
-    setActionMessage(null)
+    setDashboardError(null)
+    setDashboardWarning(null)
     try {
+      const loadWarnings: string[] = []
       // Reports and profiles are independent; load them together before
       // enriching report rows with the profile map below.
-      const [reportsResult, profilesResult] = await Promise.all([
+      const [reportsResult, profilesResult] = await withTimeout(Promise.all([
         (supabase.from('reports') as any)
           .select(`
             id, reason, description, status, created_at, profile_id, reporter_id, job_request_id,
@@ -269,32 +301,48 @@ export default function Admin() {
         (supabase.from('profiles') as any)
           .select('id, name, slug, bio, provincia, localidad, zona_trabajo, modalidad, hybrid_presencial_pct, hybrid_remoto_pct, status, intent, disponibilidad, account_type, company_plan, photo_url, resume_url, resume_name, profile_completion_reminder_sent_at, created_at, whatsapp_verified, whatsapp_verified_at, skills(id,name), services(id,title,description,precio_orientativo), contact_methods(id,type,value,is_public), profile_languages(language,level,is_public)')
           .order('created_at', { ascending: false }),
-      ])
+      ]))
+
+      if (requestId !== loadRequestRef.current) return
 
       let loadedReports = reportsResult.data || []
+      let reportsLoadError: string | null = reportsResult.error?.message || null
       if (reportsResult.error) {
-        const legacyReports = await (supabase.from('reports') as any)
+        const legacyReports = await withTimeout<{ data: any[] | null; error: any }>((supabase.from('reports') as any)
           .select(`
             id, reason, description, status, created_at, profile_id, reporter_id,
             profiles ( name, slug, status, localidad, provincia )
           `)
-          .order('created_at', { ascending: false })
-        loadedReports = (legacyReports.data || []).map((report: any) => ({ ...report, job_request_id: null }))
+          .order('created_at', { ascending: false }))
+        if (legacyReports.error) {
+          reportsLoadError = legacyReports.error.message || reportsLoadError
+        } else {
+          reportsLoadError = null
+          loadedReports = (legacyReports.data || []).map((report: any) => ({ ...report, job_request_id: null }))
+        }
       }
 
       let profilesData: any[] | null = profilesResult.data
       if (profilesResult.error) {
-        const resFallback = await (supabase.from('profiles') as any)
+        const resFallback = await withTimeout<{ data: any[] | null; error: any }>((supabase.from('profiles') as any)
           .select('id, name, slug, bio, provincia, localidad, zona_trabajo, modalidad, status, disponibilidad, account_type, company_plan, photo_url, resume_url, resume_name, created_at, skills(id,name), services(id,title,description,precio_orientativo), contact_methods(id,type,value,is_public), profile_languages(language,level,is_public)')
-          .order('created_at', { ascending: false })
+          .order('created_at', { ascending: false }))
         profilesData = resFallback.data
       }
 
+      if (!Array.isArray(profilesData)) {
+        throw new Error(profilesResult.error?.message || 'No se pudo cargar la lista de perfiles.')
+      }
+
       const profileById = new Map((profilesData || []).map((profile: any) => [profile.id, profile]))
-      setReports(loadedReports.map((report: any) => ({
-        ...report,
-        reporter: report.reporter_id ? profileById.get(report.reporter_id) : null,
-      })))
+      if (!reportsLoadError) {
+        setReports(loadedReports.map((report: any) => ({
+          ...report,
+          reporter: report.reporter_id ? profileById.get(report.reporter_id) : null,
+        })))
+      } else {
+        loadWarnings.push('Los reportes no se pudieron actualizar; se conservaron los últimos datos válidos.')
+      }
 
       // Verification requests are audit records, never a source of profiles.
       // Recreating a profile from a stale local request made deleted accounts reappear.
@@ -395,16 +443,18 @@ export default function Admin() {
         }
       })()
 
-      const [waReqs, emailsByProfileId, jobsResult, delList, recsResult, unconfirmed, , legalData, authActivity, authCreatedAt, profileCardsResult] = await Promise.all([
+      const authUsersPromise = withTimeout((supabase.rpc as any)('admin_get_auth_users_verification_status', { p_filter: 'todos' }))
+        .then((result: any) => ({ data: Array.isArray(result?.data) ? result.data : null, error: result?.error || null }))
+        .catch((error: unknown) => ({ data: null, error }))
+
+      const [waReqs, emailsByProfileId, jobsResult, delList, recsResult, , legalData, authActivity, authCreatedAt, profileCardsResult, authUsersResult] = await withTimeout(Promise.all([
         (async () => {
-          await (supabase.rpc as any)('admin_cleanup_orphan_verifications')
           return fetchPendingWhatsAppVerifications()
         })(),
         emailsPromise,
         (supabase.from('job_requests') as any).select('*').order('created_at', { ascending: false }),
         fetchAccountDeletions(),
         (supabase.from('recommendations') as any).select('*').order('created_at', { ascending: false }),
-        fetchUnconfirmedRegistrations('esperando'),
         loadCompanyOperations(),
         (async () => {
           try {
@@ -420,7 +470,10 @@ export default function Admin() {
         authActivityPromise,
         authCreatedAtPromise,
         profileCardsPromise,
-      ])
+        authUsersPromise,
+      ]))
+
+      if (requestId !== loadRequestRef.current) return
 
       setWaRequests(waReqs)
       const hydrated = allCombined.map((p: any) => {
@@ -446,7 +499,7 @@ export default function Admin() {
           ...p,
           auth_activity_available: Boolean((authActivity as any).available),
           auth_activity_failure: (authActivity as any).failure || null,
-          auth_created_at: (authCreatedAt as Record<string, string | null>)[p.id] || null,
+          auth_created_at: (authCreatedAt as unknown as Record<string, string | null>)[p.id] || null,
           last_sign_in_at: ((authActivity as any).users as Record<string, { last_sign_in_at: string | null }>)[p.id]?.last_sign_in_at || null,
           last_sign_in_status: (authActivity as any).available
             ? (((authActivity as any).users as Record<string, { last_sign_in_status?: AdminAuthActivityStatus }>)[p.id]?.last_sign_in_status || 'user_not_found')
@@ -463,21 +516,42 @@ export default function Admin() {
         }
       })
       setProfiles(hydrated)
-      setJobRequests((jobsResult.data || []).map((job: any) => ({
-        ...job,
-        client_profile: job.client_id ? profileById.get(job.client_id) : null,
-        professional_profile: profileById.get(job.profile_id) || null,
-        linked_reports: reportsByJob.get(job.id) || [],
-      })))
+      if (!authUsersResult.error && Array.isArray(authUsersResult.data)) {
+        const authRows = authUsersResult.data as AdminAuthAccountRow[]
+        setAuthUsers(authRows)
+        setAuthUsersLoaded(true)
+        setUnconfirmedRegistrations(authRows.filter((row) => row.status !== 'confirmado'))
+      } else {
+        loadWarnings.push('Los perfiles se actualizaron, pero no fue posible consultar Auth. El contador de cuentas y los registros sin perfil quedan sin confirmar.')
+      }
+      if (!jobsResult.error) {
+        setJobRequests((jobsResult.data || []).map((job: any) => ({
+          ...job,
+          client_profile: job.client_id ? profileById.get(job.client_id) : null,
+          professional_profile: profileById.get(job.profile_id) || null,
+          linked_reports: reportsByJob.get(job.id) || [],
+        })))
+      } else {
+        loadWarnings.push('Los pedidos no se pudieron actualizar; se conservaron los últimos datos válidos.')
+      }
       setDeletions(delList)
-      setRecommendations(recsResult.data || [])
-      setUnconfirmedRegistrations(unconfirmed || [])
+      if (!recsResult.error) setRecommendations(recsResult.data || [])
+      else loadWarnings.push('Las recomendaciones no se pudieron actualizar; se conservaron los últimos datos válidos.')
       if (legalData) setLegalAcceptances(legalData)
+      if (loadWarnings.length) setDashboardWarning(loadWarnings.join(' '))
+      setLastSuccessfulLoadAt(new Date().toISOString())
     } catch (err) {
-      captureAppError(err, 'admin_data_load')
-      console.warn('Error loading admin data:', err)
+      if (requestId === loadRequestRef.current) {
+        captureAppError(err, 'admin_data_load')
+        console.warn('Error loading admin data:', err)
+        const message = err instanceof Error && err.message === 'admin_data_load_timeout'
+          ? 'La actualización tardó demasiado y fue cancelada. Se conservaron los últimos datos válidos.'
+          : err instanceof Error ? err.message : 'No se pudo actualizar el panel administrativo.'
+        setDashboardError(message)
+      }
+    } finally {
+      if (requestId === loadRequestRef.current) setLoading(false)
     }
-    setLoading(false)
   }
 
   const loadAdminAudit = async () => {
@@ -1066,6 +1140,14 @@ export default function Admin() {
   const unresolvedCases = jobRequests.filter((job) => job.status === 'completado' && (!job.client_outcome || !job.professional_outcome)).length
   const completionRate = jobRequests.length ? Math.round((closedJobs / jobRequests.length) * 100) : 0
   const averageProfileCompletion = profiles.length ? Math.round(profiles.reduce((sum, profile) => sum + (profile.completion_percent || 0), 0) / profiles.length) : 0
+  const recoverySummary = classifyAdminRecovery(authUsers, profiles)
+  const recoveryRows = recoveryFilter === 'todos'
+    ? recoverySummary.rows
+    : recoverySummary.rows.filter((row) => row.category === recoveryFilter)
+  const dashboardMetric = (value: string | number, available = Boolean(lastSuccessfulLoadAt)) => {
+    if (loading && !lastSuccessfulLoadAt) return '…'
+    return available ? value : '—'
+  }
 
   const filteredProfiles = profiles.filter((p) => {
     if (profileFilter === 'activos' && p.status !== 'activo') return false
@@ -1562,50 +1644,78 @@ export default function Admin() {
         </div>
       )}
 
+      {dashboardError && (
+        <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+          <AlertCircle size={16} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">No se pudo actualizar el dashboard.</p>
+            <p className="mt-0.5">{dashboardError}</p>
+            {lastSuccessfulLoadAt && <p className="mt-1 text-[11px] text-rose-700/80">Se muestran los últimos datos válidos; última actualización: {new Date(lastSuccessfulLoadAt).toLocaleString('es-AR')}.</p>}
+          </div>
+        </div>
+      )}
+
+      {dashboardWarning && !dashboardError && (
+        <div role="status" className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">Actualización parcial</p>
+            <p className="mt-0.5">{dashboardWarning}</p>
+          </div>
+        </div>
+      )}
+
       {/* Metrics Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3">
+        <div className="p-3 sm:p-4 rounded-2xl border border-indigo-200 bg-indigo-50/60">
+          <p className="text-xs text-indigo-700 font-medium">Cuentas Auth</p>
+          <p className="font-heading text-xl sm:text-2xl font-bold text-indigo-900 mt-1">
+            {dashboardMetric(authUsers.length, authUsersLoaded)}
+          </p>
+          <p className="mt-1 text-[10px] text-indigo-800/70">Usuarios registrados en Auth</p>
+        </div>
         <div className="p-3 sm:p-4 rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)]">
           <p className="text-xs text-[var(--color-laburante-text-muted)] font-medium">Perfiles registrados</p>
           <p className="font-heading text-xl sm:text-2xl font-bold text-[var(--color-laburante-text)] mt-1">
-            {profiles.length}
+            {dashboardMetric(profiles.length)}
           </p>
         </div>
         <div className="p-3 sm:p-4 rounded-2xl border border-indigo-200 bg-indigo-50/60">
           <p className="text-xs text-indigo-700 font-medium">Cuentas Empresa</p>
-          <p className="font-heading text-xl sm:text-2xl font-bold text-indigo-900 mt-1">{profiles.filter((p) => p.account_type === 'empresa').length}</p>
+          <p className="font-heading text-xl sm:text-2xl font-bold text-indigo-900 mt-1">{dashboardMetric(profiles.filter((p) => p.account_type === 'empresa').length)}</p>
         </div>
         <div className="p-3 sm:p-4 rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)]">
           <p className="text-xs text-[var(--color-laburante-text-muted)] font-medium">Perfiles activos</p>
           <p className="font-heading text-xl sm:text-2xl font-bold text-emerald-600 mt-1">
-            {profiles.filter((p) => p.status === 'activo').length}
+            {dashboardMetric(profiles.filter((p) => p.status === 'activo').length)}
           </p>
         </div>
         <div className="p-3 sm:p-4 rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)]">
           <p className="text-xs text-[var(--color-laburante-text-muted)] font-medium">Privados / Pausados</p>
           <p className="font-heading text-xl sm:text-2xl font-bold text-amber-600 mt-1">
-            {profiles.filter((p) => p.status === 'oculto').length}
+            {dashboardMetric(profiles.filter((p) => p.status === 'oculto').length)}
           </p>
         </div>
         <div className="p-3 sm:p-4 rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)]">
           <p className="text-xs text-[var(--color-laburante-text-muted)] font-medium">WhatsApp Verificados</p>
           <p className="font-heading text-xl sm:text-2xl font-bold text-emerald-700 mt-1">
-            {profiles.filter((p) => p.whatsapp_verified).length}
+            {dashboardMetric(profiles.filter((p) => p.whatsapp_verified).length)}
           </p>
         </div>
         <div className="p-3 sm:p-4 rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)]">
           <p className="text-xs text-[var(--color-laburante-text-muted)] font-medium">Verificaciones pendientes</p>
           <p className="font-heading text-xl sm:text-2xl font-bold text-indigo-600 mt-1">
-            {pendingWaCount}
+            {dashboardMetric(pendingWaCount)}
           </p>
         </div>
         <div className="p-3 sm:p-4 rounded-2xl border border-amber-200 bg-amber-50/60">
           <p className="text-xs text-amber-800 font-medium">Completitud promedio</p>
-          <p className="font-heading text-xl sm:text-2xl font-bold text-amber-900 mt-1">{averageProfileCompletion}%</p>
+          <p className="font-heading text-xl sm:text-2xl font-bold text-amber-900 mt-1">{dashboardMetric(`${averageProfileCompletion}%`)}</p>
         </div>
         <div className="p-3 sm:p-4 rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)]">
           <p className="text-xs text-[var(--color-laburante-text-muted)] font-medium">Bajas registradas</p>
           <p className="font-heading text-xl sm:text-2xl font-bold text-rose-600 mt-1">
-            {deletions.length}
+            {dashboardMetric(deletions.length)}
           </p>
         </div>
       </div>
@@ -1807,6 +1917,24 @@ export default function Admin() {
               <div>
                 <h3 className="font-heading font-bold text-base text-[var(--color-laburante-text)]">Soporte</h3>
                 <p className="text-xs text-[var(--color-laburante-text-secondary)] mt-1 leading-relaxed">Casos con historial, clasificación, estados y adjuntos autorizados.</p>
+              </div>
+            </button>
+
+            {/* Usuarios por recuperar */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('recovery')}
+              className="group p-3 sm:p-4 min-h-[124px] sm:min-h-[146px] rounded-2xl border border-rose-200 bg-rose-50/40 hover:bg-rose-50 hover:border-rose-300 text-left transition-all duration-200 shadow-2xs hover:shadow-md cursor-pointer flex flex-col justify-between gap-2 sm:gap-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="p-2 sm:p-2.5 rounded-xl bg-rose-600 text-white shadow-xs group-hover:scale-105 transition-transform"><AlertCircle size={18} /></div>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-900 border border-rose-200">
+                  {dashboardMetric(recoverySummary.rows.length, authUsersLoaded)}
+                </span>
+              </div>
+              <div>
+                <h3 className="font-heading font-bold text-base text-rose-950">Usuarios por recuperar</h3>
+                <p className="text-xs text-rose-950/70 mt-1 leading-relaxed">Cuentas Auth sin perfil, perfiles incompletos y tarjetas pendientes, sin contar dos veces.</p>
               </div>
             </button>
 
@@ -2023,6 +2151,7 @@ export default function Admin() {
               Módulo activo: <strong className="text-[var(--color-laburante-text)] capitalize">
                 {activeTab === 'legal' && 'Edad y aceptación legal'}
                 {activeTab === 'analytics' && 'Métricas y Operatoria'}
+                {activeTab === 'recovery' && 'Usuarios por recuperar'}
                 {activeTab === 'engagement' && 'Crecimiento y cohortes'}
                 {activeTab === 'presence' && 'Mapa de presencia'}
                 {activeTab === 'jobs' && 'Pedidos de trabajo'}
@@ -2324,6 +2453,82 @@ export default function Admin() {
             </section>
             <section className="rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-5"><h3 className="font-heading font-bold">Lectura rápida</h3><div className="mt-4 space-y-3 text-xs leading-relaxed text-[var(--color-laburante-text-secondary)]"><p><strong className="text-[var(--color-laburante-text)]">Presupuestos:</strong> {budgetedJobs} de {jobRequests.length} pedidos recibieron una propuesta.</p><p><strong className="text-[var(--color-laburante-text)]">Cierre:</strong> {unresolvedCases} casos completados todavía necesitan respuesta de una de las partes.</p><p><strong className="text-[var(--color-laburante-text)]">Empresas:</strong> {profiles.filter((p) => p.account_type === 'empresa').length} cuentas registradas para búsquedas y proyectos.</p></div></section>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'recovery' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-5">
+            <div className="flex items-center gap-2 text-rose-900"><AlertCircle size={18} /><h2 className="font-heading text-lg font-bold">Usuarios por recuperar</h2></div>
+            <p className="mt-1 text-xs leading-relaxed text-rose-950/75">Clasificación operativa derivada de Auth, profiles y profile_cards. Cada cuenta entra en una sola categoría principal; no se envían mensajes ni se modifica ningún registro desde esta vista.</p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {([
+              ['auth_without_profile', 'Auth sin perfil'],
+              ['profile_partially_loaded', 'Perfil parcial'],
+              ['whatsapp_verified_profile_incomplete', 'WhatsApp + incompleto'],
+              ['profile_complete_card_pending', 'Tarjeta pendiente'],
+              ['inconsistent_record', 'Inconsistentes'],
+            ] as const).map(([category, label]) => (
+              <button key={category} type="button" onClick={() => setRecoveryFilter(category)} className={`rounded-2xl border p-4 text-left transition-colors ${recoveryFilter === category ? 'border-rose-400 bg-rose-50' : 'border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] hover:bg-[var(--color-laburante-surface-alt)]'}`}>
+                <p className="text-xs font-semibold text-[var(--color-laburante-text-muted)]">{label}</p>
+                <p className="mt-1 font-heading text-2xl font-extrabold text-[var(--color-laburante-text)]">{dashboardMetric(recoverySummary.counts[category], authUsersLoaded)}</p>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-xs font-bold text-[var(--color-laburante-text)]">Fuente de conciliación</p>
+              <p className="mt-1 text-[11px] text-[var(--color-laburante-text-secondary)]">Auth: {dashboardMetric(authUsers.length, authUsersLoaded)} · profiles: {dashboardMetric(profiles.length)} · diferencia: {dashboardMetric(authUsers.length - profiles.length, authUsersLoaded)}</p>
+            </div>
+            <select value={recoveryFilter} onChange={(event) => setRecoveryFilter(event.target.value as typeof recoveryFilter)} className="rounded-xl border border-[var(--color-laburante-border)] bg-white px-3 py-2 text-xs">
+              <option value="todos">Todas las categorías</option>
+              <option value="auth_without_profile">Auth sin perfil</option>
+              <option value="profile_partially_loaded">Perfil parcial</option>
+              <option value="whatsapp_verified_profile_incomplete">WhatsApp + incompleto</option>
+              <option value="profile_complete_card_pending">Tarjeta pendiente</option>
+              <option value="inconsistent_record">Inconsistentes</option>
+            </select>
+          </div>
+
+          {!authUsersLoaded ? (
+            <div className="rounded-2xl border border-dashed border-[var(--color-laburante-border)] p-8 text-center text-xs text-[var(--color-laburante-text-secondary)]">La conciliación Auth todavía no está disponible. Actualizá el panel para reintentar.</div>
+          ) : recoveryRows.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--color-laburante-border)] p-8 text-center text-xs text-[var(--color-laburante-text-secondary)]">No hay registros en esta categoría.</div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)]">
+              <table className="w-full min-w-[900px] text-left text-xs">
+                <thead className="border-b border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface-alt)] text-[var(--color-laburante-text-muted)]">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Cuenta</th>
+                    <th className="px-4 py-3 font-semibold">Registro</th>
+                    <th className="px-4 py-3 font-semibold">Perfil</th>
+                    <th className="px-4 py-3 font-semibold">Profesional</th>
+                    <th className="px-4 py-3 font-semibold">WhatsApp</th>
+                    <th className="px-4 py-3 font-semibold">Tarjeta</th>
+                    <th className="px-4 py-3 font-semibold">Etapa pendiente</th>
+                    <th className="px-4 py-3 font-semibold">Última actividad conocida</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--color-laburante-border)]">
+                  {recoveryRows.map((row) => (
+                    <tr key={`${row.category}-${row.userId}`}>
+                      <td className="px-4 py-3"><p className="font-semibold">{row.name}</p><p className="mt-1 font-mono text-[10px] text-[var(--color-laburante-text-muted)]">{row.userId}</p></td>
+                      <td className="px-4 py-3 whitespace-nowrap">{row.createdAt ? new Date(row.createdAt).toLocaleDateString('es-AR') : '—'}</td>
+                      <td className="px-4 py-3">{row.hasProfile ? (row.basicInfoLoaded ? 'Básico cargado' : 'Vacío') : 'No existe'}</td>
+                      <td className="px-4 py-3">{row.professionalInfoLoaded ? 'Cargada' : 'Pendiente'}</td>
+                      <td className="px-4 py-3">{row.whatsappVerified ? 'Verificado' : 'Pendiente'}</td>
+                      <td className="px-4 py-3">{row.cardPublished ? 'Publicada' : row.cardCreated ? 'Creada' : 'No creada'}</td>
+                      <td className="px-4 py-3"><span className="rounded-full bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-800">{describeAdminRecoveryCategory(row.category)}</span><p className="mt-1 text-[11px] text-[var(--color-laburante-text-secondary)]">{row.stage}</p></td>
+                      <td className="px-4 py-3 whitespace-nowrap">{row.lastActivityAt ? new Date(row.lastActivityAt).toLocaleString('es-AR') : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 

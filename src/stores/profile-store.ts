@@ -873,8 +873,10 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
         if (profileError) return { error: profileError.message }
 
         // Clean previous related records to replace cleanly (contact_methods is reconciled separately)
-        await (supabase.from('skills') as any).delete().eq('profile_id', userId)
-        await (supabase.from('services') as any).delete().eq('profile_id', userId)
+        const { error: skillsDeleteError } = await (supabase.from('skills') as any).delete().eq('profile_id', userId)
+        if (skillsDeleteError) return { error: `No se pudieron actualizar las habilidades: ${skillsDeleteError.message}` }
+        const { error: servicesDeleteError } = await (supabase.from('services') as any).delete().eq('profile_id', userId)
+        if (servicesDeleteError) return { error: `No se pudieron actualizar los servicios: ${servicesDeleteError.message}` }
       } else {
         // 1. Insert Profile
         const insertPayload: any = {
@@ -927,7 +929,8 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
         })).filter((s: any) => s.name)
 
         if (skillsRows.length) {
-          await (supabase.from('skills') as any).insert(skillsRows)
+          const { error: skillsError } = await (supabase.from('skills') as any).insert(skillsRows)
+          if (skillsError) return { error: `No se pudieron guardar las habilidades: ${skillsError.message}` }
         }
       }
 
@@ -941,7 +944,8 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
         })).filter((s: any) => s.title)
 
         if (serviceRows.length) {
-          await (supabase.from('services') as any).insert(serviceRows)
+          const { error: servicesError } = await (supabase.from('services') as any).insert(serviceRows)
+          if (servicesError) return { error: `No se pudieron guardar los servicios: ${servicesError.message}` }
         }
       }
 
