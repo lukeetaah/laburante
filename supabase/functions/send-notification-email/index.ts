@@ -134,7 +134,9 @@ async function isValidNotificationContext(
   if (notification.link === '/crear-perfil') {
     if (actor.app_metadata?.role !== 'admin') return false
     const { data: targetProfile } = await admin.from('profiles').select('id').eq('id', notification.user_id).maybeSingle()
-    return Boolean(targetProfile)
+    if (targetProfile) return true
+    const { data: targetAuth, error: targetAuthError } = await admin.auth.admin.getUserById(notification.user_id)
+    return !targetAuthError && Boolean(targetAuth?.user?.email_confirmed_at) && !targetAuth?.user?.deleted_at
   }
   if (notification.link === '/admin') {
     return actor.app_metadata?.role === 'admin' && notification.type === 'system'
@@ -272,7 +274,9 @@ Deno.serve(async (request) => {
     .eq('id', notificationId)
     .maybeSingle() as { data: Notification | null; error: { message: string } | null }
 
-  if (notificationError || !notification || (!cronDispatch && notification.created_by !== authData.user!.id)) {
+  const actorIsAdmin = Boolean(authData.user?.app_metadata?.role === 'admin')
+  const isAdminProfileRecovery = notification?.link === '/crear-perfil' && notification.type === 'system' && actorIsAdmin
+  if (notificationError || !notification || (!cronDispatch && notification.created_by !== authData.user!.id && !isAdminProfileRecovery)) {
     return json(request, { error: 'notification_not_found' }, 404)
   }
   if (!allowedTypes.has(notification.type)) return json(request, { error: 'notification_type_not_allowed' }, 400)

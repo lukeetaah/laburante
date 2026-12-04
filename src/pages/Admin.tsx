@@ -127,6 +127,7 @@ const REASON_LABELS: Record<string, string> = {
 // de habilitar una acción destructiva desde el panel.
 const ADMIN_ACCOUNT_DELETE_AVAILABLE = true
 const ADMIN_LOAD_TIMEOUT_MS = 15000
+type RecoveryAudience = 'auth_without_profile' | 'profile_incomplete' | 'inactive_profile'
 
 function withTimeout<T>(promise: PromiseLike<T>, timeoutMs = ADMIN_LOAD_TIMEOUT_MS): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -1326,12 +1327,12 @@ export default function Admin() {
     }
   }
 
-  const handlePreviewReactivationCampaign = async () => {
+  const handlePreviewReactivationCampaign = async (audience: RecoveryAudience) => {
     if (reactivationCampaignLoading || reactivationCampaignSending) return
     setReactivationCampaignLoading(true)
     setActionMessage(null)
     try {
-      const { data, error } = await supabase.functions.invoke('admin-reactivation-campaign', { body: { mode: 'preview' } })
+      const { data, error } = await supabase.functions.invoke('admin-reactivation-campaign', { body: { mode: 'preview', audience } })
       if (error || data?.error) throw new Error(data?.error || error?.message || 'No se pudo generar la vista previa.')
       setReactivationCampaign(data)
       setActionMessage('Vista previa de reactivación generada. No se envió ningún mensaje.')
@@ -1344,14 +1345,20 @@ export default function Admin() {
 
   const handleSendReactivationCampaign = async () => {
     if (!reactivationCampaign?.campaign_id || reactivationCampaignSending) return
-    if (!window.confirm(`Vas a enviar la campaña a ${reactivationCampaign.eligible} cuentas elegibles mediante notificación interna y email según preferencias. ¿Continuar?`)) return
+    const recipients = Array.isArray(reactivationCampaign.recipients) ? reactivationCampaign.recipients : []
+    const emailRecipients = recipients.filter((recipient: any) => recipient.email_enabled && recipient.email)
+    const sample = emailRecipients.slice(0, 3).map((recipient: any) => `${recipient.name} <${recipient.email}>`).join('\n')
+    const more = emailRecipients.length > 3 ? `\n… y ${emailRecipients.length - 3} más.` : ''
+    const confirmation = `Vas a contactar por email a ${emailRecipients.length} de ${reactivationCampaign.eligible} cuentas (${reactivationCampaign.audience_label || 'destinatarios seleccionados'}).\n\n${sample || 'No hay destinatarios con email habilitado.'}${more}\n\nLa operación es idempotente: los ya enviados no se duplican y los fallidos se pueden reintentar. ¿Continuar?`
+    if (!window.confirm(confirmation)) return
     setReactivationCampaignSending(true)
     setActionMessage(null)
     try {
       const { data, error } = await supabase.functions.invoke('admin-reactivation-campaign', { body: { mode: 'send', campaign_id: reactivationCampaign.campaign_id, send_email: true } })
       if (error || data?.error) throw new Error(data?.error || error?.message || 'No se pudo enviar la campaña.')
       setReactivationCampaign(data)
-      setActionMessage(`Campaña ${data.campaign_id} registrada: ${data.result?.created || 0} notificaciones nuevas; email solicitado para ${data.result?.email_requested || 0}.`)
+      const result = data.result || {}
+      setActionMessage(`Proceso finalizado: ${result.email_sent || 0} emails enviados, ${result.email_skipped || 0} omitidos y ${result.email_failed || 0} fallidos. Las fallas quedan disponibles para reintento.`)
     } catch (error: any) {
       setActionMessage(`No se pudo enviar la campaña: ${error.message}`)
     } finally {
@@ -2811,26 +2818,34 @@ export default function Admin() {
           <div className="p-5 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-indigo-950 space-y-3">
             <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
               <div>
-                <p className="font-heading font-bold flex items-center gap-1.5 text-indigo-900"><RefreshCw size={15} /> Campaña de reactivación (vista previa)</p>
-                <p className="text-[11px] text-indigo-800 mt-1 leading-relaxed">Incluye cuentas confirmadas, no administrativas, con perfil elegible y más de 30 días sin ingreso ni actividad. La vista previa no envía mensajes.</p>
+                <p className="font-heading font-bold flex items-center gap-1.5 text-indigo-900"><RefreshCw size={15} /> Recuperación de cuentas por email</p>
+                <p className="text-[11px] text-indigo-800 mt-1 leading-relaxed">Primero calculá la lista exacta y revisá nombres y correos. La vista previa no envía mensajes; el envío exige una segunda confirmación y respeta las preferencias de cada cuenta.</p>
               </div>
-              <div className="flex gap-2 shrink-0">
-                <button type="button" onClick={handlePreviewReactivationCampaign} disabled={reactivationCampaignLoading || reactivationCampaignSending} className="py-2 px-3 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold disabled:opacity-50">{reactivationCampaignLoading ? 'Calculando…' : 'Calcular elegibles'}</button>
-                <button type="button" onClick={handleSendReactivationCampaign} disabled={!reactivationCampaign || reactivationCampaignSending || reactivationCampaignLoading} className="py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-50">{reactivationCampaignSending ? 'Enviando…' : 'Enviar campaña'}</button>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button type="button" onClick={() => handlePreviewReactivationCampaign('auth_without_profile')} disabled={reactivationCampaignLoading || reactivationCampaignSending} className="py-2 px-3 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold disabled:opacity-50">{reactivationCampaignLoading ? 'Calculando…' : 'Auth sin perfil'}</button>
+                <button type="button" onClick={() => handlePreviewReactivationCampaign('profile_incomplete')} disabled={reactivationCampaignLoading || reactivationCampaignSending} className="py-2 px-3 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold disabled:opacity-50">{reactivationCampaignLoading ? 'Calculando…' : 'Perfil incompleto'}</button>
+                <button type="button" onClick={handleSendReactivationCampaign} disabled={!reactivationCampaign || reactivationCampaignSending || reactivationCampaignLoading} className="py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-50">{reactivationCampaignSending ? 'Enviando…' : 'Confirmar envío'}</button>
               </div>
             </div>
             {reactivationCampaign && <div className="rounded-xl bg-white/80 border border-indigo-200 p-3 space-y-2 text-[11px]">
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+              <p className="font-bold text-indigo-900">Vista previa: {reactivationCampaign.audience_label || 'destinatarios seleccionados'}</p>
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center">
                 <div><strong className="block text-lg">{reactivationCampaign.eligible}</strong>Elegibles</div>
                 <div><strong className="block text-lg">{reactivationCampaign.channels?.in_app || 0}</strong>Internas</div>
                 <div><strong className="block text-lg">{reactivationCampaign.channels?.email || 0}</strong>Email</div>
                 <div><strong className="block text-lg">{reactivationCampaign.channels?.email_excluded_by_preference || 0}</strong>Sin email</div>
                 <div><strong className="block text-lg">{reactivationCampaign.channels?.push || 0}</strong>Push</div>
+                <div><strong className="block text-lg">{reactivationCampaign.already_contacted || 0}</strong>Ya contactados</div>
               </div>
-              <p><strong>Campaña:</strong> <span className="font-mono">{reactivationCampaign.campaign_id}</span></p>
               <p><strong>Mensaje:</strong> {reactivationCampaign.title} — {reactivationCampaign.message}</p>
               <p><strong>Destino:</strong> {reactivationCampaign.link}</p>
-              {reactivationCampaign.result && <p><strong>Resultado:</strong> {reactivationCampaign.result.created} creadas, {reactivationCampaign.result.already_processed} ya procesadas, {reactivationCampaign.result.email_failed_or_skipped} emails fallidos u omitidos.</p>}
+              <div className="max-h-64 overflow-auto rounded-lg border border-indigo-100">
+                <table className="w-full text-left">
+                  <thead className="sticky top-0 bg-indigo-50 text-indigo-900"><tr><th className="px-2 py-1.5">Persona</th><th className="px-2 py-1.5">Correo</th><th className="px-2 py-1.5">Estado</th></tr></thead>
+                  <tbody>{(reactivationCampaign.recipients || []).map((recipient: any) => <tr key={recipient.id} className="border-t border-indigo-50"><td className="px-2 py-1.5">{recipient.name}</td><td className="px-2 py-1.5 break-all">{recipient.email || 'Sin correo'}</td><td className="px-2 py-1.5">{recipient.email_enabled ? 'Se contactará' : 'Omitido por preferencia'}</td></tr>)}</tbody>
+                </table>
+              </div>
+              {reactivationCampaign.result && <p className={reactivationCampaign.result.email_failed > 0 ? 'font-bold text-rose-700' : 'font-bold text-emerald-700'}><strong>Resultado:</strong> {reactivationCampaign.result.email_sent || 0} enviados, {reactivationCampaign.result.email_skipped || 0} omitidos, {reactivationCampaign.result.email_failed || 0} fallidos. {reactivationCampaign.result.email_failed > 0 ? 'Revisá y reintentá los fallidos.' : 'Proceso completado sin fallas de envío.'}</p>}
             </div>}
           </div>
           <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs text-amber-950 flex flex-col md:flex-row md:items-center justify-between gap-3">
