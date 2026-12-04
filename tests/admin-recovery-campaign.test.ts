@@ -14,6 +14,7 @@ test('recovery campaign has separate production audiences and preview recipients
   assert.match(campaign, /recipients:/)
   assert.match(campaign, /email_excluded_by_preference/)
   assert.match(campaign, /admin-recovery:\$\{audience\}:\$\{user\.id\}/)
+  assert.match(campaign, /http:\/\/localhost:5173/)
   assert.match(adminPage, /handlePreviewReactivationCampaign\('auth_without_profile'\)/)
   assert.match(adminPage, /handlePreviewReactivationCampaign\('profile_incomplete'\)/)
 })
