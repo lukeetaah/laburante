@@ -72,6 +72,7 @@ import { formatProfileLocation } from '@/lib/profile-location'
 import { describeLastSignIn, type AdminAuthActivityStatus } from '@/lib/auth-activity'
 import { classifyAdminActivityResult } from '@/lib/admin-activity'
 import { computeAccountReadiness } from '@/lib/account-readiness'
+import { isCurrentAdminLoad, runAdminModule, type AdminModuleResult } from '@/lib/admin-load'
 import {
   classifyCardVisibility,
   classifyProfileVisibility,
@@ -126,24 +127,8 @@ const REASON_LABELS: Record<string, string> = {
 // La disponibilidad de la Edge Function debe confirmarse en Supabase antes
 // de habilitar una acción destructiva desde el panel.
 const ADMIN_ACCOUNT_DELETE_AVAILABLE = true
-const ADMIN_LOAD_TIMEOUT_MS = 15000
+const ADMIN_MODULE_TIMEOUT_MS = 10000
 type RecoveryAudience = 'auth_without_profile' | 'profile_incomplete' | 'inactive_profile'
-
-function withTimeout<T>(promise: PromiseLike<T>, timeoutMs = ADMIN_LOAD_TIMEOUT_MS): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timeout = window.setTimeout(() => reject(new Error('admin_data_load_timeout')), timeoutMs)
-    Promise.resolve(promise).then(
-      (value) => {
-        window.clearTimeout(timeout)
-        resolve(value)
-      },
-      (error) => {
-        window.clearTimeout(timeout)
-        reject(error)
-      },
-    )
-  })
-}
 
 export default function Admin() {
   const { user, isAdmin, loading: authLoading } = useAuthStore()
@@ -290,196 +275,143 @@ export default function Admin() {
     setDashboardWarning(null)
     try {
       const loadWarnings: string[] = []
-      // Reports and profiles are independent; load them together before
-      // enriching report rows with the profile map below.
-      const [reportsResult, profilesResult] = await withTimeout(Promise.all([
-        (supabase.from('reports') as any)
-          .select(`
-            id, reason, description, status, created_at, profile_id, reporter_id, job_request_id,
-            profiles ( name, slug, status, localidad, provincia )
-          `)
-          .order('created_at', { ascending: false }),
-        (supabase.from('profiles') as any)
-          .select('id, name, slug, bio, provincia, localidad, zona_trabajo, modalidad, hybrid_presencial_pct, hybrid_remoto_pct, status, intent, disponibilidad, account_type, company_plan, photo_url, resume_url, resume_name, profile_completion_reminder_sent_at, created_at, whatsapp_verified, whatsapp_verified_at, skills(id,name), services(id,title,description,precio_orientativo), contact_methods(id,type,value,is_public), profile_languages(language,level,is_public)')
-          .order('created_at', { ascending: false }),
-      ]))
-
-      if (requestId !== loadRequestRef.current) return
-
-      let loadedReports = reportsResult.data || []
-      let reportsLoadError: string | null = reportsResult.error?.message || null
-      if (reportsResult.error) {
-        const legacyReports = await withTimeout<{ data: any[] | null; error: any }>((supabase.from('reports') as any)
-          .select(`
-            id, reason, description, status, created_at, profile_id, reporter_id,
-            profiles ( name, slug, status, localidad, provincia )
-          `)
-          .order('created_at', { ascending: false }))
-        if (legacyReports.error) {
-          reportsLoadError = legacyReports.error.message || reportsLoadError
-        } else {
-          reportsLoadError = null
-          loadedReports = (legacyReports.data || []).map((report: any) => ({ ...report, job_request_id: null }))
+      const trackModule = async <T,>(module: string, task: () => Promise<T>, timeoutMs = ADMIN_MODULE_TIMEOUT_MS) => {
+        addAppBreadcrumb(`admin_module_started:${module}`)
+        const result = await runAdminModule(module, task, timeoutMs)
+        addAppBreadcrumb(`admin_module_${result.status}:${module}:${result.durationMs}ms`)
+        if (result.status !== 'success') {
+          captureAppError(result.error, 'admin_module_load', {
+            stage: 'postgrest_query',
+            module,
+            outcome: result.status,
+            durationMs: result.durationMs,
+          })
         }
+        return result
+      }
+      const queryData = async <T,>(query: PromiseLike<{ data: T; error: any }>) => {
+        const result = await query
+        if (result.error) throw result.error
+        return result.data
       }
 
-      let profilesData: any[] | null = profilesResult.data
-      if (profilesResult.error) {
-        const resFallback = await withTimeout<{ data: any[] | null; error: any }>((supabase.from('profiles') as any)
-          .select('id, name, slug, bio, provincia, localidad, zona_trabajo, modalidad, status, disponibilidad, account_type, company_plan, photo_url, resume_url, resume_name, created_at, skills(id,name), services(id,title,description,precio_orientativo), contact_methods(id,type,value,is_public), profile_languages(language,level,is_public)')
-          .order('created_at', { ascending: false }))
-        profilesData = resFallback.data
-      }
+      const [reportsPrimary, profilesPrimary] = await Promise.all([
+        trackModule('reports', () => queryData<any[]>((supabase.from('reports') as any)
+          .select('id, reason, description, status, created_at, profile_id, reporter_id, job_request_id, profiles ( name, slug, status, localidad, provincia )')
+          .order('created_at', { ascending: false }))),
+        trackModule('profiles', () => queryData<any[]>((supabase.from('profiles') as any)
+          .select('id, name, slug, bio, provincia, localidad, zona_trabajo, modalidad, hybrid_presencial_pct, hybrid_remoto_pct, status, intent, disponibilidad, account_type, company_plan, photo_url, resume_url, resume_name, profile_completion_reminder_sent_at, created_at, whatsapp_verified, whatsapp_verified_at, skills(id,name), services(id,title,description,precio_orientativo), contact_methods(id,type,value,is_public), profile_languages(language,level,is_public)')
+          .order('created_at', { ascending: false }))),
+      ])
+      if (!isCurrentAdminLoad(requestId, loadRequestRef.current)) return
 
-      if (!Array.isArray(profilesData)) {
-        throw new Error(profilesResult.error?.message || 'No se pudo cargar la lista de perfiles.')
-      }
+      const reportsFallback = reportsPrimary.status === 'success' ? reportsPrimary : await trackModule('reports_fallback', () => queryData<any[]>((supabase.from('reports') as any)
+        .select('id, reason, description, status, created_at, profile_id, reporter_id, profiles ( name, slug, status, localidad, provincia )')
+        .order('created_at', { ascending: false })))
+      const profilesFallback = profilesPrimary.status === 'success' ? profilesPrimary : await trackModule('profiles_fallback', () => queryData<any[]>((supabase.from('profiles') as any)
+        .select('id, name, slug, bio, provincia, localidad, zona_trabajo, modalidad, status, disponibilidad, account_type, company_plan, photo_url, resume_url, resume_name, created_at, skills(id,name), services(id,title,description,precio_orientativo), contact_methods(id,type,value,is_public), profile_languages(language,level,is_public)')
+        .order('created_at', { ascending: false })))
 
-      const profileById = new Map((profilesData || []).map((profile: any) => [profile.id, profile]))
-      if (!reportsLoadError) {
-        setReports(loadedReports.map((report: any) => ({
+      const reportsData = reportsFallback.status === 'success' ? reportsFallback.data : null
+      const profilesData = profilesFallback.status === 'success' ? profilesFallback.data : null
+      const profileSnapshot = profilesData || profiles
+      const profileById = new Map(profileSnapshot.map((profile: any) => [profile.id, profile]))
+      if (reportsData) {
+        setReports(reportsData.map((report: any) => ({
           ...report,
           reporter: report.reporter_id ? profileById.get(report.reporter_id) : null,
         })))
       } else {
         loadWarnings.push('Los reportes no se pudieron actualizar; se conservaron los últimos datos válidos.')
       }
+      if (!profilesData) loadWarnings.push('Los perfiles no se pudieron actualizar; se conservaron los últimos datos válidos.')
 
       // Verification requests are audit records, never a source of profiles.
       // Recreating a profile from a stale local request made deleted accounts reappear.
-      const allCombined = [...(profilesData || [])]
+      const allCombined = [...profileSnapshot]
       const profileIds = allCombined.map((p: any) => p.id).filter(Boolean)
       const reportsByJob = new Map<string, any[]>()
-      loadedReports.forEach((report: any) => {
+      ;(reportsData || []).forEach((report: any) => {
         if (!report.job_request_id) return
         const linked = reportsByJob.get(report.job_request_id) || []
         linked.push({ ...report, reporter: report.reporter_id ? profileById.get(report.reporter_id) : null })
         reportsByJob.set(report.job_request_id, linked)
       })
-      const emailsPromise = (async () => {
+      const emailsPromise = trackModule('user_emails', async () => {
         const emailsByProfileId = new Map<string, string>()
         if (profileIds.length === 0) return emailsByProfileId
-        try {
-          const { data: emailsData, error: emailsError } = await (supabase.rpc as any)('admin_get_user_emails', {
-            target_user_ids: profileIds,
-          })
-          if (emailsError) {
-            console.warn('RPC admin_get_user_emails notice:', emailsError.message)
-          } else if (emailsData && Array.isArray(emailsData)) {
-            emailsData.forEach((row: any) => {
-              if (row.profile_id && row.email) emailsByProfileId.set(row.profile_id, row.email)
-            })
-          }
-        } catch (emailErr) {
-          console.warn('Error fetching user emails batch:', emailErr)
-        }
+        const emailsData = await queryData<any[]>((supabase.rpc as any)('admin_get_user_emails', { target_user_ids: profileIds }))
+        for (const row of emailsData || []) if (row.profile_id && row.email) emailsByProfileId.set(row.profile_id, row.email)
         return emailsByProfileId
-      })()
-      const authActivityPromise = (async () => {
+      })
+      const authActivityPromise = trackModule('auth_activity', async () => {
+        if (profileIds.length === 0) return { available: true, users: {}, failure: null }
         try {
           const result = await supabase.functions.invoke('admin-user-activity', { body: { profile_ids: profileIds } })
           return await classifyAdminActivityResult(result)
         } catch (error) {
           return await classifyAdminActivityResult({ data: null, error })
         }
-      })()
-      const authCreatedAtPromise = (async () => {
-        try {
-          const { data, error } = await (supabase.rpc as any)('admin_get_auth_created_at_by_ids', { target_user_ids: profileIds })
-          if (error || !Array.isArray(data)) return {}
-          return Object.fromEntries(data.map((entry: any) => [entry.user_id, entry.account_created_at || null]))
-        } catch {
-          return {}
+      })
+      const authCreatedAtPromise = trackModule('auth_created_at', async () => {
+        if (profileIds.length === 0) return {}
+        const data = await queryData<any[]>((supabase.rpc as any)('admin_get_auth_created_at_by_ids', { target_user_ids: profileIds }))
+        return Object.fromEntries((data || []).map((entry: any) => [entry.user_id, entry.account_created_at || null]))
+      })
+
+      const profileCardsPromise = trackModule('profile_cards', async () => {
+        const data = await queryData<any[]>((supabase.from('profile_cards') as any).select('profile_id, card_key, config'))
+        const map = new Map<string, CardRecordForAdmin>()
+        for (const row of data || []) {
+          if (row?.profile_id) map.set(row.profile_id, { card_key: row.card_key || null, config: row.config || null })
         }
-      })()
+        return map
+      })
 
-      const profileCardsPromise = (async () => {
-        try {
-          const { data, error } = await (supabase.from('profile_cards') as any)
-            .select('profile_id, card_key, config')
-          if (error) {
-            return { map: new Map<string, CardRecordForAdmin>(), error: error.message || 'No se pudo consultar profile_cards.' }
-          }
-          const map = new Map<string, CardRecordForAdmin>()
-          for (const row of data || []) {
-            if (row?.profile_id) {
-              map.set(row.profile_id, { card_key: row.card_key || null, config: row.config || null })
-            }
-          }
-          // Respaldo seguro si la política RLS administrativa aún no está aplicada en la base:
-          // get_public_digital_card (SECURITY DEFINER) permite detectar tarjetas publicadas activas.
-          if (allCombined.length > 1 && map.size <= 1) {
-            const activeCandidates = allCombined.filter(
-              (p: any) => p.status === 'activo' && typeof p.slug === 'string' && p.slug.trim() && !map.has(p.id)
-            )
-            const batchSize = 10
-            for (let i = 0; i < activeCandidates.length; i += batchSize) {
-              const batch = activeCandidates.slice(i, i + batchSize)
-              const resolved = await Promise.all(
-                batch.map(async (p: any) => {
-                  try {
-                    const { data: cardData, error: cardRpcErr } = await (supabase.rpc as any)(
-                      'get_public_digital_card',
-                      { p_identifier: p.slug }
-                    )
-                    if (!cardRpcErr && cardData?.card_key) {
-                      return { profileId: p.id as string, cardKey: String(cardData.card_key) }
-                    }
-                  } catch {
-                    // Ignorar error individual para no bloquear el resto del lote
-                  }
-                  return null
-                })
-              )
-              for (const item of resolved) {
-                if (item) {
-                  map.set(item.profileId, { card_key: item.cardKey, config: { enabled: true } })
-                }
-              }
-            }
-          }
-          return { map, error: null as string | null }
-        } catch (err: any) {
-          return { map: new Map<string, CardRecordForAdmin>(), error: err?.message || 'Error al consultar profile_cards.' }
-        }
-      })()
+      const authUsersPromise = trackModule('auth_users', async () => {
+        const data = await queryData<any[]>((supabase.rpc as any)('admin_get_auth_users_verification_status', { p_filter: 'todos' }))
+        if (!Array.isArray(data)) throw new Error('admin_auth_users_invalid_response')
+        return data
+      })
 
-      const authUsersPromise = withTimeout((supabase.rpc as any)('admin_get_auth_users_verification_status', { p_filter: 'todos' }))
-        .then((result: any) => ({ data: Array.isArray(result?.data) ? result.data : null, error: result?.error || null }))
-        .catch((error: unknown) => ({ data: null, error }))
-
-      const [waReqs, emailsByProfileId, jobsResult, delList, recsResult, , legalData, authActivity, authCreatedAt, profileCardsResult, authUsersResult] = await withTimeout(Promise.all([
-        (async () => {
-          return fetchPendingWhatsAppVerifications()
-        })(),
+      const [waReqsResult, emailsResult, jobsResult, delResult, recsResult, companyOpsResult, legalResult, authActivityResult, authCreatedAtResult, profileCardsResult, authUsersResult] = await Promise.all([
+        trackModule('whatsapp_verifications', () => fetchPendingWhatsAppVerifications()),
         emailsPromise,
-        (supabase.from('job_requests') as any).select('*').order('created_at', { ascending: false }),
-        fetchAccountDeletions(),
-        (supabase.from('recommendations') as any).select('*').order('created_at', { ascending: false }),
-        loadCompanyOperations(),
-        (async () => {
-          try {
-            const { data: legalData, error: legalErr } = await (supabase.from('legal_acceptances') as any)
-              .select('id, user_id, terms_version, is_of_legal_age, accepted_at, created_at')
-              .order('accepted_at', { ascending: false })
-            return legalErr ? null : legalData
-          } catch (lErr) {
-            console.warn('Error loading legal acceptances:', lErr)
-            return null
-          }
-        })(),
+        trackModule('job_requests', () => queryData<any[]>((supabase.from('job_requests') as any).select('*').order('created_at', { ascending: false }))),
+        trackModule('account_deletions', () => fetchAccountDeletions()),
+        trackModule('recommendations', () => queryData<any[]>((supabase.from('recommendations') as any).select('*').order('created_at', { ascending: false }))),
+        trackModule('company_operations', async () => {
+          const [inquiries, interviews] = await Promise.all([
+            queryData<any[]>((supabase.from('company_candidate_inquiries') as any).select('*').order('created_at', { ascending: false })),
+            queryData<any[]>((supabase.from('interviews') as any).select('*').order('created_at', { ascending: false })),
+          ])
+          return { inquiries, interviews }
+        }),
+        trackModule('legal_acceptances', () => queryData<any[]>((supabase.from('legal_acceptances') as any).select('id, user_id, terms_version, is_of_legal_age, accepted_at, created_at').order('accepted_at', { ascending: false }))),
         authActivityPromise,
         authCreatedAtPromise,
         profileCardsPromise,
         authUsersPromise,
-      ]))
+      ])
 
-      if (requestId !== loadRequestRef.current) return
+      if (!isCurrentAdminLoad(requestId, loadRequestRef.current)) return
 
-      setWaRequests(waReqs)
+      if (waReqsResult.status === 'success') setWaRequests(waReqsResult.data)
+      else loadWarnings.push('Las verificaciones de WhatsApp no se pudieron actualizar; se conservaron los últimos datos válidos.')
+      const emailsByProfileId = emailsResult.status === 'success' ? emailsResult.data : new Map<string, string>()
+      const authActivity = authActivityResult.status === 'success' ? authActivityResult.data : { available: false, users: {}, failure: null }
+      const authCreatedAt = authCreatedAtResult.status === 'success' ? authCreatedAtResult.data : {}
+      const profileCardsMap = profileCardsResult.status === 'success' ? profileCardsResult.data : null
+      if (emailsResult.status !== 'success') loadWarnings.push('Los emails de las cuentas no se pudieron actualizar; se conservaron los últimos datos válidos.')
+      if (authActivityResult.status !== 'success' || !(authActivity as any).available) loadWarnings.push('La actividad de Auth no está disponible; se conservaron los últimos datos válidos.')
+      if (authCreatedAtResult.status !== 'success') loadWarnings.push('Las fechas de Auth no se pudieron actualizar; se conservaron los últimos datos válidos.')
+      if (profileCardsResult.status !== 'success') loadWarnings.push('Las tarjetas digitales no se pudieron consultar; se conservaron los últimos datos válidos.')
+      if (companyOpsResult.status === 'success') setCompanyOps(companyOpsResult.data)
+      else loadWarnings.push('Las operaciones de empresas no se pudieron actualizar; se conservaron los últimos datos válidos.')
       const hydrated = allCombined.map((p: any) => {
-        const cardRecord = profileCardsResult.map.get(p.id) || null
-        const cardFetchError = profileCardsResult.error
+        const previousProfile = profiles.find((previous) => previous.id === p.id)
+        const cardRecord = profileCardsMap ? profileCardsMap.get(p.id) || null : previousProfile?.card_record || null
+        const cardFetchError = profileCardsMap ? null : 'No se pudo consultar profile_cards.'
         const profileVisibilityStatus = classifyProfileVisibility(p.status)
         const cardVisibilityStatus = classifyCardVisibility(p.status, cardRecord, cardFetchError)
         const readiness = computeAccountReadiness(
@@ -500,12 +432,12 @@ export default function Admin() {
           ...p,
           auth_activity_available: Boolean((authActivity as any).available),
           auth_activity_failure: (authActivity as any).failure || null,
-          auth_created_at: (authCreatedAt as unknown as Record<string, string | null>)[p.id] || null,
-          last_sign_in_at: ((authActivity as any).users as Record<string, { last_sign_in_at: string | null }>)[p.id]?.last_sign_in_at || null,
+          auth_created_at: (authCreatedAt as unknown as Record<string, string | null>)[p.id] || previousProfile?.auth_created_at || null,
+          last_sign_in_at: ((authActivity as any).users as Record<string, { last_sign_in_at: string | null }>)[p.id]?.last_sign_in_at || previousProfile?.last_sign_in_at || null,
           last_sign_in_status: (authActivity as any).available
             ? (((authActivity as any).users as Record<string, { last_sign_in_status?: AdminAuthActivityStatus }>)[p.id]?.last_sign_in_status || 'user_not_found')
-            : 'service_unavailable',
-          auth_email: emailsByProfileId.get(p.id) || null,
+            : previousProfile?.last_sign_in_status || 'service_unavailable',
+          auth_email: emailsResult.status === 'success' ? emailsByProfileId.get(p.id) || null : previousProfile?.auth_email || null,
           completion_percent: getProfileCompletion({ ...p, skills: p.skills || [], services: p.services || [], contact_methods: p.contact_methods || [], intent: p.intent }),
           whatsapp_verified: Boolean(p.whatsapp_verified),
           card_record: cardRecord,
@@ -516,8 +448,8 @@ export default function Admin() {
           readiness_is_ready: readiness.isReady,
         }
       })
-      setProfiles(hydrated)
-      if (!authUsersResult.error && Array.isArray(authUsersResult.data)) {
+      if (profilesData) setProfiles(hydrated)
+      if (authUsersResult.status === 'success') {
         const authRows = authUsersResult.data as AdminAuthAccountRow[]
         setAuthUsers(authRows)
         setAuthUsersLoaded(true)
@@ -525,7 +457,7 @@ export default function Admin() {
       } else {
         loadWarnings.push('Los perfiles se actualizaron, pero no fue posible consultar Auth. El contador de cuentas y los registros sin perfil quedan sin confirmar.')
       }
-      if (!jobsResult.error) {
+      if (jobsResult.status === 'success') {
         setJobRequests((jobsResult.data || []).map((job: any) => ({
           ...job,
           client_profile: job.client_id ? profileById.get(job.client_id) : null,
@@ -535,10 +467,12 @@ export default function Admin() {
       } else {
         loadWarnings.push('Los pedidos no se pudieron actualizar; se conservaron los últimos datos válidos.')
       }
-      setDeletions(delList)
-      if (!recsResult.error) setRecommendations(recsResult.data || [])
+      if (delResult.status === 'success') setDeletions(delResult.data)
+      else loadWarnings.push('Las bajas no se pudieron actualizar; se conservaron los últimos datos válidos.')
+      if (recsResult.status === 'success') setRecommendations(recsResult.data || [])
       else loadWarnings.push('Las recomendaciones no se pudieron actualizar; se conservaron los últimos datos válidos.')
-      if (legalData) setLegalAcceptances(legalData)
+      if (legalResult.status === 'success') setLegalAcceptances(legalResult.data)
+      else loadWarnings.push('Las aceptaciones legales no se pudieron actualizar; se conservaron los últimos datos válidos.')
       if (loadWarnings.length) setDashboardWarning(loadWarnings.join(' '))
       setLastSuccessfulLoadAt(new Date().toISOString())
     } catch (err) {

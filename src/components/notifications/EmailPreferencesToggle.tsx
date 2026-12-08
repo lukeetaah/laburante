@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { Mail, Check, AlertCircle, Loader2 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth-store'
-import { loadEmailNotificationsEnabled, saveEmailNotificationsEnabled } from '@/lib/notification-preferences'
+import { loadEmailNotificationPreference, saveEmailNotificationsEnabled } from '@/lib/notification-preferences'
+import { describeEmailPreferenceError } from '@/lib/notification-preference-status'
 
 interface EmailPreferencesToggleProps {
   variant?: 'compact' | 'card' | 'inline'
@@ -25,16 +26,15 @@ export default function EmailPreferencesToggle({
       return
     }
     let isMounted = true
-    loadEmailNotificationsEnabled(user.id)
-      .then((val) => {
+    loadEmailNotificationPreference(user.id)
+      .then((result) => {
         if (isMounted) {
-          setEnabled(val)
+          setEnabled(result.enabled)
+          setError(result.status === 'found' || result.status === 'missing' ? null : describeEmailPreferenceError(result.status))
           setLoading(false)
         }
       })
-      .catch(() => {
-        if (isMounted) setLoading(false)
-      })
+      .catch(() => { if (isMounted) setLoading(false) })
     return () => {
       isMounted = false
     }

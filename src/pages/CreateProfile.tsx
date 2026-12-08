@@ -449,7 +449,6 @@ export default function CreateProfile() {
           const preferenceResult = await saveEmailNotificationsEnabled(user.id, emailNotificationsEnabled)
           if (preferenceResult.error) {
             setError(`El perfil se guardó, pero no pudimos guardar la preferencia de emails: ${preferenceResult.error}`)
-            return
           }
 
           // Si el usuario eligió activar su Tarjeta Digital en el onboarding, la guardamos con su configuración inicial (solo cuentas proveedoras)

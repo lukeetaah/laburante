@@ -135,6 +135,9 @@ export function captureAppError(error: unknown, operation: string, context?: Tec
     if (errorCode) scope.setTag('error_code', String(errorCode))
     if (statusCode) scope.setTag('http_status', String(statusCode))
     if (bucket) scope.setTag('storage_bucket', String(bucket))
+    if (context?.module) scope.setTag('app_module', String(context.module))
+    if (context?.outcome) scope.setTag('module_outcome', String(context.outcome))
+    if (context?.durationMs != null) scope.setExtra('module_duration_ms', Number(context.durationMs))
 
     scope.setContext('technical_error', {
       operation,
@@ -145,6 +148,9 @@ export function captureAppError(error: unknown, operation: string, context?: Tec
       error_code: errorCode != null ? String(errorCode) : null,
       http_status: statusCode != null ? Number(statusCode) : null,
       route: context?.route || null,
+      module: context?.module || null,
+      outcome: context?.outcome || null,
+      duration_ms: context?.durationMs != null ? Number(context.durationMs) : null,
     })
 
     // Keep the original exception so Sentry can group and display its real
