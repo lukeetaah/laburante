@@ -324,7 +324,14 @@ export default function Admin() {
       } else {
         loadWarnings.push('Los reportes no se pudieron actualizar; se conservaron los últimos datos válidos.')
       }
-      if (!profilesData) loadWarnings.push('Los perfiles no se pudieron actualizar; se conservaron los últimos datos válidos.')
+      if (profilesData) {
+        // Render the core profile list as soon as its query completes. The
+        // Auth, email, card and audit modules continue enriching it below.
+        setProfiles(profilesData)
+        setLoading(false)
+      } else {
+        loadWarnings.push('Los perfiles no se pudieron actualizar; se conservaron los últimos datos válidos.')
+      }
 
       // Verification requests are audit records, never a source of profiles.
       // Recreating a profile from a stale local request made deleted accounts reappear.
