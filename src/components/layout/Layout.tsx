@@ -8,6 +8,7 @@ import IntentPromptModal from '@/components/profile/IntentPromptModal'
 import LegalGateModal from './LegalGateModal'
 import ScrollToTop from './ScrollToTop'
 import HelpRibbon from './HelpRibbon'
+import NachoAssistant from './NachoAssistant'
 
 export default function Layout() {
   return (
@@ -17,6 +18,7 @@ export default function Layout() {
       <AuthNotifier />
       <FeatureAndProfileBanner />
       <HelpRibbon />
+      <NachoAssistant />
       <WelcomeModal />
       <IntentPromptModal />
       <LegalGateModal />

@@ -1,44 +1,19 @@
-import { createElement, useEffect } from 'react'
 import { ArrowLeft, Mic2, ShieldCheck, Sparkles } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import './NachoPage.css'
-
-const AGENT_ID = 'agent_4601m9jfzxcmftfsa8wqy9yp7jew'
-const WIDGET_SCRIPT_ID = 'elevenlabs-convai-widget'
+import { requestNachoOpen } from '@/components/layout/NachoAssistant'
 
 export default function NachoPage() {
-  useEffect(() => {
-    if (document.getElementById(WIDGET_SCRIPT_ID)) return
-
-    const script = document.createElement('script')
-    script.id = WIDGET_SCRIPT_ID
-    script.src = 'https://unpkg.com/@elevenlabs/convai-widget-embed'
-    script.async = true
-    script.type = 'text/javascript'
-    document.head.appendChild(script)
-  }, [])
-
   return (
     <div className="nacho-page min-h-screen overflow-hidden bg-[#0f1020] text-white">
       <div className="nacho-page__glow nacho-page__glow--one" aria-hidden="true" />
       <div className="nacho-page__glow nacho-page__glow--two" aria-hidden="true" />
 
-      <header className="relative z-10 border-b border-white/10">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
-          <Link to="/" className="font-heading text-lg font-bold tracking-tight text-white transition-opacity hover:opacity-75">
-            LABURANTE
-          </Link>
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 rounded-full border border-white/15 px-3.5 py-2 text-xs font-semibold text-white/75 transition-colors hover:border-white/30 hover:bg-white/10 hover:text-white"
-          >
-            <ArrowLeft size={14} aria-hidden="true" />
-            Volver al inicio
-          </Link>
-        </div>
-      </header>
-
       <main className="relative z-10 mx-auto grid min-h-[calc(100vh-4rem)] max-w-6xl items-center gap-12 px-5 py-14 sm:px-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-20 lg:py-20">
+        <Link to="/" className="absolute left-5 top-6 inline-flex items-center gap-2 text-xs font-semibold text-white/60 transition-colors hover:text-white sm:left-8">
+          <ArrowLeft size={14} aria-hidden="true" />
+          Volver a LABURANTE
+        </Link>
         <section className="max-w-xl">
           <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-[#f5a623]/30 bg-[#f5a623]/10 px-3.5 py-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#ffc96e]">
             <span className="h-2 w-2 rounded-full bg-[#f5a623] shadow-[0_0_12px_#f5a623]" aria-hidden="true" />
@@ -98,7 +73,9 @@ export default function NachoPage() {
             </p>
 
             <div className="nacho-widget-shell mt-8 flex min-h-24 items-center justify-center rounded-2xl border border-dashed border-[#f5a623]/35 bg-[#f5a623]/[0.06] p-4">
-              {createElement('elevenlabs-convai', { 'agent-id': AGENT_ID })}
+              <button type="button" onClick={requestNachoOpen} className="btn-dark w-full rounded-xl px-4 py-3 text-xs font-bold">
+                Abrir conversación con Nacho
+              </button>
             </div>
 
             <p className="mt-5 text-center text-[11px] leading-relaxed text-white/35">
@@ -109,9 +86,6 @@ export default function NachoPage() {
         </section>
       </main>
 
-      <footer className="relative z-10 border-t border-white/10 px-5 py-5 text-center text-xs text-white/35">
-        LABURANTE · Personas que saben hacer cosas, personas que necesitan que se hagan.
-      </footer>
     </div>
   )
 }

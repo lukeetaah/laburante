@@ -2,24 +2,18 @@ import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
   ArrowLeft,
-  Check,
-  Copy,
   Download,
   ExternalLink,
-  MessageCircle,
-  QrCode,
-  Share2,
   User,
   ShieldOff,
   Sliders,
-  Send,
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth-store'
 import DigitalCardView from '@/components/profile/DigitalCardView'
+import ProfileShareButton from '@/components/profile/ProfileShareButton'
 import {
   fetchPublicDigitalCard,
   getCanonicalCardUrl,
-  getCardWhatsAppShareUrl,
   type PublicDigitalCardData,
 } from '@/lib/digital-card'
 import { downloadDigitalCardAsPdf } from '@/lib/card-pdf'
@@ -32,7 +26,6 @@ export default function DigitalCardPage() {
   const [cardData, setCardData] = useState<PublicDigitalCardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
-  const [copiedLink, setCopiedLink] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -69,55 +62,6 @@ export default function DigitalCardPage() {
 
   // URL permanente canónica (/t/:slug)
   const canonicalUrl = cardData ? getCanonicalCardUrl(cardData.slug || cardData.card_key) : ''
-
-  // Compartir por WhatsApp
-  const handleShareWhatsApp = () => {
-    if (!cardData) return
-    const professionOrHeadline = cardData.headline || (cardData.skills && cardData.skills[0]) || ''
-    const waUrl = getCardWhatsAppShareUrl(cardData.name, professionOrHeadline, canonicalUrl)
-    window.open(waUrl, '_blank', 'noopener,noreferrer')
-  }
-
-  // Compartir mediante menú nativo
-  const handleNativeShare = async () => {
-    if (!cardData) return
-    const shareData = {
-      title: `Tarjeta de ${cardData.name} · LABURANTE`,
-      text: `Te comparto la tarjeta digital de ${cardData.name} en LABURANTE. Conocé sus datos de contacto y servicios:`,
-      url: canonicalUrl,
-    }
-
-    if (navigator.share) {
-      try {
-        await navigator.share(shareData)
-      } catch (err) {
-        if ((err as Error).name !== 'AbortError') {
-          handleCopyLink()
-        }
-      }
-    } else {
-      handleCopyLink()
-    }
-  }
-
-  // Copiar enlace canónico
-  const handleCopyLink = async () => {
-    if (!canonicalUrl) return
-    try {
-      await navigator.clipboard.writeText(canonicalUrl)
-      setCopiedLink(true)
-      setTimeout(() => setCopiedLink(false), 2500)
-    } catch {
-      const textarea = document.createElement('textarea')
-      textarea.value = canonicalUrl
-      document.body.appendChild(textarea)
-      textarea.select()
-      document.execCommand('copy')
-      document.body.removeChild(textarea)
-      setCopiedLink(true)
-      setTimeout(() => setCopiedLink(false), 2500)
-    }
-  }
 
   // Descargar tarjeta completa como PDF con links clicables y QR
   const handleDownloadCardPdf = async () => {
@@ -237,18 +181,11 @@ export default function DigitalCardPage() {
 
       {/* Primary Actions Hub */}
       <div className="rounded-3xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] p-6 shadow-xs space-y-4">
-        {/* WhatsApp Share Button (Main Requirement) */}
-        <button
-          type="button"
-          onClick={handleShareWhatsApp}
-          className="w-full flex items-center justify-center gap-2 rounded-2xl bg-[#25D366] hover:bg-[#20bd5a] text-white py-3.5 px-4 font-heading font-bold text-xs shadow-xs transition-transform hover:scale-[1.01] cursor-pointer"
-        >
-          <MessageCircle size={18} />
-          <span>Compartir por WhatsApp</span>
-        </button>
-
-        {/* Action Row: Save Contact + Share + Copy Link */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {/* Acciones principales: compartir concentra compartir nativo, enlace y WhatsApp. */}
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <ProfileShareButton url={canonicalUrl} name={cardData.name} />
+          </div>
           {user ? (
             <button
               type="button"
@@ -268,23 +205,6 @@ export default function DigitalCardPage() {
             </Link>
           )}
 
-          <button
-            type="button"
-            onClick={handleNativeShare}
-            className="flex items-center justify-center gap-2 rounded-xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] hover:bg-[var(--color-laburante-surface-alt)] py-2.5 px-3 font-semibold text-xs text-[var(--color-laburante-text)] transition-colors cursor-pointer"
-          >
-            <Share2 size={15} />
-            <span>Compartir tarjeta</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className="flex items-center justify-center gap-2 rounded-xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] hover:bg-[var(--color-laburante-surface-alt)] py-2.5 px-3 font-semibold text-xs text-[var(--color-laburante-text)] transition-colors cursor-pointer sm:col-span-2"
-          >
-            {copiedLink ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}
-            <span>{copiedLink ? '¡Enlace copiado al portapapeles!' : 'Copiar enlace público'}</span>
-          </button>
         </div>
 
         {/* Descargar tarjeta completa en PDF */}

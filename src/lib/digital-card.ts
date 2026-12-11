@@ -469,6 +469,29 @@ export function getCanonicalCardUrl(identifier: string): string {
 }
 
 /**
+ * Obtiene solo las claves públicas de tarjetas activas para resultados de búsqueda.
+ * Si la migración todavía no está aplicada, la búsqueda continúa sin QR.
+ */
+export async function fetchPublicDigitalCardKeysByProfileIds(profileIds: string[]): Promise<Map<string, string>> {
+  const uniqueIds = Array.from(new Set(profileIds.filter(Boolean)))
+  const result = new Map<string, string>()
+  if (!uniqueIds.length) return result
+
+  try {
+    const { data, error } = await (supabase.rpc as any)('get_public_digital_card_keys', {
+      p_profile_ids: uniqueIds.slice(0, 200),
+    })
+    if (error || !Array.isArray(data)) return result
+    for (const row of data) {
+      if (row?.profile_id && row?.card_key) result.set(String(row.profile_id), String(row.card_key))
+    }
+  } catch {
+    // El QR es opcional: nunca debe bloquear la búsqueda.
+  }
+  return result
+}
+
+/**
  * Construye el enlace oficial de WhatsApp para compartir la tarjeta según la especificación:
  * https://wa.me/?text=...
  */

@@ -273,6 +273,19 @@ export type Database = {
           updated_at?: string
         }
       }
+      profile_favorites: {
+        Row: {
+          user_id: string
+          profile_id: string
+          created_at: string
+        }
+        Insert: {
+          user_id: string
+          profile_id: string
+          created_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['profile_favorites']['Insert']>
+      }
     }
     Views: Record<string, never>
     Functions: {
@@ -358,6 +371,10 @@ export type Database = {
       get_public_digital_card: {
         Args: { p_identifier: string }
         Returns: Record<string, any> | null
+      }
+      get_public_digital_card_keys: {
+        Args: { p_profile_ids: string[] }
+        Returns: { profile_id: string; card_key: string }[]
       }
       request_digital_card_email: {
         Args: Record<string, never>

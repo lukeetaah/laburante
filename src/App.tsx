@@ -54,9 +54,9 @@ export default function App() {
     <BrowserRouter>
       <NavigationBreadcrumb />
       <Routes>
-        <Route path="nacho" element={<NachoPage />} />
         <Route element={<Layout />}>
           <Route index element={<Home />} />
+          <Route path="nacho" element={<NachoPage />} />
           <Route path="buscar" element={<Search />} />
           <Route path="empresas" element={<Companies />} />
           <Route path="empresa" element={<CompanyWorkspace />} />

@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
 import { useParams, Link, useSearchParams, useLocation } from 'react-router-dom'
-import { MapPin, Briefcase, Share2, AlertTriangle, ShieldCheck, Check, CheckCircle2, Clock, Globe, ArrowLeft, Star, MessageSquare, MessageSquarePlus, FileText, EyeOff, Eye, Copy, ExternalLink, MessageCircle, Link2, Languages, Edit3, QrCode, Download } from 'lucide-react'
+import { MapPin, Briefcase, AlertTriangle, ShieldCheck, Check, CheckCircle2, Clock, Globe, ArrowLeft, Star, MessageSquare, MessageSquarePlus, FileText, EyeOff, Eye, Copy, ExternalLink, MessageCircle, Link2, Languages, Edit3, QrCode, Download } from 'lucide-react'
 import { useProfileStore, type ProfileWithDetails } from '@/stores/profile-store'
 import { useAuthStore } from '@/stores/auth-store'
 import ReportModal from '@/components/profile/ReportModal'
@@ -21,6 +21,8 @@ import { getAuthorizedResumeUrl, resolveProfilePhotoUrl } from '@/lib/profile-as
 import { getPublicProfileContactHref, getPublicProfileContactLabel, getPublicProfileContacts } from '@/lib/contact-methods'
 import { trackProductEvent } from '@/lib/product-analytics'
 import DigitalCardView from '@/components/profile/DigitalCardView'
+import FavoriteButton from '@/components/profile/FavoriteButton'
+import ProfileShareButton from '@/components/profile/ProfileShareButton'
 import {
   fetchPublicDigitalCard,
   fetchDigitalCardConfig,
@@ -68,7 +70,6 @@ export default function ProfilePage() {
   const requestIntent = searchParams.get('solicitar') === '1'
   const [rawProfile, setRawProfile] = useState<ProfileWithDetails | null>(null)
   const [loading, setLoading] = useState(true)
-  const [copied, setCopied] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
   const [recommendationOpen, setRecommendationOpen] = useState(false)
   const [jobRequestOpen, setJobRequestOpen] = useState(false)
@@ -296,15 +297,6 @@ export default function ProfilePage() {
       setCardDownloadError(err?.message || 'No se pudo generar el PDF de la tarjeta.')
     } finally {
       setDownloadingCard(false)
-    }
-  }
-
-  const handleShare = () => {
-    const url = `${window.location.origin}/p/${profile?.slug}`
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(url)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2500)
     }
   }
 
@@ -604,13 +596,13 @@ export default function ProfilePage() {
           </button>
           )}
 
-          <button
-            onClick={handleShare}
-            className="py-3.5 px-4 rounded-2xl border border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] hover:bg-[var(--color-laburante-surface-alt)] text-[var(--color-laburante-text)] font-heading font-semibold text-xs transition-colors flex items-center gap-1.5"
-          >
-            {copied ? <Check size={15} className="text-emerald-600" /> : <Share2 size={15} />}
-            {copied ? 'Copiado' : 'Compartir'}
-          </button>
+          {!isOwnProfile && !isCompanyViewer && (
+            <FavoriteButton profileId={profile.id} profileName={profile.name} />
+          )}
+          <ProfileShareButton
+            url={digitalCard?.card_key ? getCanonicalCardUrl(digitalCard.card_key) : `${window.location.origin}/p/${profile.slug}`}
+            name={profile.name}
+          />
 
         </div>
         {isPublicProvider && <CompanyProfileActions profileId={profile.id} profileName={profile.name} />}
@@ -687,7 +679,7 @@ export default function ProfilePage() {
           <h2 className="font-heading text-lg font-bold text-[var(--color-laburante-text)] mb-3">
             Presentación
           </h2>
-          <p className="text-sm text-[var(--color-laburante-text-secondary)] leading-relaxed whitespace-pre-line">
+          <p className="min-w-0 overflow-visible break-words text-sm leading-relaxed text-[var(--color-laburante-text-secondary)] whitespace-pre-line">
             {profile.bio}
           </p>
         </section>

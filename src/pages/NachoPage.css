@@ -46,11 +46,6 @@
   }
 }
 
-.nacho-widget-shell elevenlabs-convai {
-  display: block;
-  min-height: 3rem;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .nacho-conversation-card {
     animation: none;

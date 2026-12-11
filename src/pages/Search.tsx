@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Search as SearchIcon, MapPin, Filter, Briefcase, Sparkles, X, PlusCircle } from 'lucide-react'
+import { useSearchParams, Link } from 'react-router-dom'
+import { Search as SearchIcon, MapPin, Filter, Briefcase, Sparkles, X, PlusCircle, Heart } from 'lucide-react'
 import { useProfileStore } from '@/stores/profile-store'
 import ProfileCard from '@/components/profile/ProfileCard'
+import { useAuthStore } from '@/stores/auth-store'
+import { fetchFavoriteProfileIds } from '@/lib/favorites'
 import { PROVINCES } from '@/data/provinces'
 import { CATEGORIES } from '@/data/categories'
-import { Link } from 'react-router-dom'
 import { interpretSearch, inferCategory } from '@/lib/search-intent'
 import { trackProductEvent } from '@/lib/product-analytics'
 
@@ -17,9 +18,12 @@ export default function Search() {
   const [localidad, setLocalidad] = useState(searchParams.get('localidad') || '')
   const [category, setCategory] = useState(searchParams.get('categoria') || '')
   const [modalidad, setModalidad] = useState(searchParams.get('modalidad') || 'todas')
+  const [favoritesOnly, setFavoritesOnly] = useState(searchParams.get('favoritos') === '1')
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set())
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
 
   const { profiles, loading, fetchProfiles } = useProfileStore()
+  const user = useAuthStore((state) => state.user)
   const interpretation = query.trim() ? interpretSearch(query) : null
   const inferredCategory = query.trim() ? inferCategory(query) : undefined
 
@@ -43,10 +47,27 @@ export default function Search() {
       if (localidad.trim()) params.set('localidad', localidad.trim())
       if (category) params.set('categoria', category)
       if (modalidad && modalidad !== 'todas') params.set('modalidad', modalidad)
+      if (favoritesOnly) params.set('favoritos', '1')
       if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true })
     }, 250)
     return () => window.clearTimeout(timeout)
-  }, [query, provincia, localidad, category, modalidad, searchParams, setSearchParams])
+  }, [query, provincia, localidad, category, modalidad, favoritesOnly, searchParams, setSearchParams])
+
+  useEffect(() => {
+    let active = true
+    if (!user) {
+      setFavoriteIds(new Set())
+      return () => { active = false }
+    }
+    fetchFavoriteProfileIds().then(({ ids }) => {
+      if (active) setFavoriteIds(ids)
+    })
+    return () => { active = false }
+  }, [user?.id])
+
+  useEffect(() => {
+    setFavoritesOnly(searchParams.get('favoritos') === '1')
+  }, [searchParams])
 
   useEffect(() => {
     if (!mobileFiltersOpen) return
@@ -79,6 +100,7 @@ export default function Search() {
     if (localidad.trim()) params.set('localidad', localidad.trim())
     if (category) params.set('categoria', category)
     if (modalidad && modalidad !== 'todas') params.set('modalidad', modalidad)
+    if (favoritesOnly) params.set('favoritos', '1')
     setSearchParams(params)
     setMobileFiltersOpen(false)
   }
@@ -89,6 +111,7 @@ export default function Search() {
     setLocalidad('')
     setCategory('')
     setModalidad('todas')
+    setFavoritesOnly(false)
     setSearchParams(new URLSearchParams())
   }
 
@@ -97,6 +120,7 @@ export default function Search() {
     localidad.trim(),
     category,
     modalidad !== 'todas' ? modalidad : '',
+    favoritesOnly ? 'favoritos' : '',
   ].filter(Boolean).length
 
   const clearOneFilter = (filter: 'provincia' | 'localidad' | 'category' | 'modalidad') => {
@@ -105,6 +129,10 @@ export default function Search() {
     if (filter === 'category') setCategory('')
     if (filter === 'modalidad') setModalidad('todas')
   }
+
+  const visibleProfiles = favoritesOnly
+    ? profiles.filter((profile) => favoriteIds.has(profile.id))
+    : profiles
 
   return (
     <div className="container py-8 md:py-12">
@@ -238,6 +266,17 @@ export default function Search() {
               {inferredCategory && <span className="rounded-full bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700">Rubro sugerido: {inferredCategory}</span>}
             </div>
           )}
+          {user && (
+            <button
+              type="button"
+              onClick={() => setFavoritesOnly((value) => !value)}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${favoritesOnly ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] text-[var(--color-laburante-text-secondary)] hover:bg-[var(--color-laburante-surface-alt)]'}`}
+              aria-pressed={favoritesOnly}
+            >
+              <Heart size={14} fill={favoritesOnly ? 'currentColor' : 'none'} />
+              {favoritesOnly ? 'Viendo favoritos' : 'Ver favoritos'}
+            </button>
+          )}
         </aside>
 
         {/* Results Content */}
@@ -280,9 +319,16 @@ export default function Search() {
           {/* Results Counter / Active indicators */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-laburante-text-muted)]" aria-live="polite">
             <span>
-              {loading ? 'Buscando...' : `${profiles.length} ${profiles.length === 1 ? 'perfil encontrado' : 'perfiles encontrados'}`}
+              {loading ? 'Buscando...' : `${visibleProfiles.length} ${visibleProfiles.length === 1 ? 'perfil encontrado' : 'perfiles encontrados'}`}
             </span>
-            {activeFilterCount > 0 && <span className="font-medium text-[var(--color-laburante-indigo)]">{activeFilterCount} {activeFilterCount === 1 ? 'filtro activo' : 'filtros activos'}</span>}
+            <div className="flex items-center gap-2">
+              {user && (
+                <button type="button" onClick={() => setFavoritesOnly((value) => !value)} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 font-semibold transition-colors ${favoritesOnly ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-[var(--color-laburante-border)] bg-[var(--color-laburante-surface)] text-[var(--color-laburante-text-secondary)] hover:bg-[var(--color-laburante-surface-alt)]'}`} aria-pressed={favoritesOnly}>
+                  <Heart size={13} fill={favoritesOnly ? 'currentColor' : 'none'} /> Favoritos
+                </button>
+              )}
+              {activeFilterCount > 0 && <span className="font-medium text-[var(--color-laburante-indigo)]">{activeFilterCount} {activeFilterCount === 1 ? 'filtro activo' : 'filtros activos'}</span>}
+            </div>
           </div>
 
           {activeFilterCount > 0 && (
@@ -300,10 +346,22 @@ export default function Search() {
             <div className="py-16 text-center text-sm text-[var(--color-laburante-text-muted)]" role="status" aria-live="polite">
               Cargando perfiles...
             </div>
-          ) : profiles.length > 0 ? (
+          ) : visibleProfiles.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {profiles.map((profile) => (
-                <ProfileCard key={profile.id} profile={profile} />
+              {visibleProfiles.map((profile) => (
+                <ProfileCard
+                  key={profile.id}
+                  profile={profile}
+                  favorite={favoriteIds.has(profile.id)}
+                  onFavoriteChange={(isFavorite) => {
+                    setFavoriteIds((current) => {
+                      const next = new Set(current)
+                      if (isFavorite) next.add(profile.id)
+                      else next.delete(profile.id)
+                      return next
+                    })
+                  }}
+                />
               ))}
             </div>
           ) : (
@@ -313,19 +371,19 @@ export default function Search() {
                 <Briefcase size={24} />
               </div>
               <h3 className="font-heading text-lg font-bold text-[var(--color-laburante-text)]">
-                Aún no hay perfiles publicados con estos criterios
+                {favoritesOnly ? 'Todavía no guardaste perfiles favoritos' : 'Aún no hay perfiles publicados con estos criterios'}
               </h3>
               <p className="text-xs sm:text-sm text-[var(--color-laburante-text-secondary)] leading-relaxed">
-                Preferimos mostrarte la realidad: no inventamos perfiles ficticios para rellenar la búsqueda.
-                ¿Sabés hacer este trabajo? Publicá tu perfil gratis y sé el primero en tu zona.
+                {favoritesOnly
+                  ? 'Usá el corazón en cualquier perfil para encontrarlo rápidamente desde este filtro.'
+                  : 'Preferimos mostrarte la realidad: no inventamos perfiles ficticios para rellenar la búsqueda. ¿Sabés hacer este trabajo? Publicá tu perfil gratis y sé el primero en tu zona.'}
               </p>
               <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-                <Link
-                  to="/crear-perfil"
-                  className="btn-dark px-5 py-2.5 rounded-xl text-xs font-heading font-semibold shadow-xs"
-                >
-                  Ofrecer mi trabajo gratis
-                </Link>
+                {favoritesOnly ? (
+                  <button type="button" onClick={() => setFavoritesOnly(false)} className="btn-dark px-5 py-2.5 rounded-xl text-xs font-heading font-semibold shadow-xs">Explorar perfiles</button>
+                ) : (
+                  <Link to="/crear-perfil" className="btn-dark px-5 py-2.5 rounded-xl text-xs font-heading font-semibold shadow-xs">Ofrecer mi trabajo gratis</Link>
+                )}
               </div>
             </div>
           )}

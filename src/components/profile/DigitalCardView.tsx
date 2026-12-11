@@ -234,7 +234,7 @@ export default function DigitalCardView({
 
         {/* Brief Bio */}
         {!embeddedInProfile && bio && (
-          <p className="rounded-xl bg-[var(--color-laburante-surface-alt)]/70 px-3 py-2 text-xs leading-relaxed text-[var(--color-laburante-text-secondary)] line-clamp-2 border border-[var(--color-laburante-border)]/60">
+          <p className="overflow-visible whitespace-pre-line break-words rounded-xl border border-[var(--color-laburante-border)]/60 bg-[var(--color-laburante-surface-alt)]/70 px-3 py-2 text-xs leading-relaxed text-[var(--color-laburante-text-secondary)]">
             {bio}
           </p>
         )}
