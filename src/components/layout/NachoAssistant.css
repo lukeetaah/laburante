@@ -57,6 +57,13 @@
   }
 }
 
+.nacho-assistant-panel--minimized {
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  max-height: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nacho-assistant-panel,
   .nacho-assistant-launcher {
