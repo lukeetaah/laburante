@@ -1,19 +1,29 @@
 .nacho-assistant-panel {
   position: fixed;
-  right: 1.5rem;
-  bottom: 6.5rem;
+  right: 1.25rem;
+  bottom: 6.75rem;
   z-index: 59;
-  width: min(420px, calc(100vw - 3rem));
-  height: min(680px, calc(100dvh - 8rem));
-  min-height: 420px;
-  overflow: visible;
+  width: min(390px, calc(100vw - 2rem));
+  max-height: min(590px, calc(100dvh - 10rem));
+  overflow: hidden;
+  border: 1px solid var(--color-laburante-border);
+  border-radius: 1.25rem;
+  background: var(--color-laburante-surface);
+  box-shadow: 0 24px 70px rgba(18, 19, 36, 0.26);
   animation: nacho-assistant-in 180ms ease-out both;
+}
+
+.nacho-assistant-panel--minimized {
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
 }
 
 .nacho-assistant-panel elevenlabs-convai {
   display: block;
-  height: 100%;
-  min-height: 0;
+  min-height: 220px;
   width: 100%;
 }
 
@@ -36,8 +46,7 @@
     right: 0.75rem;
     bottom: 5.75rem;
     width: calc(100vw - 1.5rem);
-    height: min(680px, calc(100dvh - 7rem));
-    min-height: 360px;
+    max-height: calc(100dvh - 7rem);
   }
 
   .nacho-assistant-launcher {

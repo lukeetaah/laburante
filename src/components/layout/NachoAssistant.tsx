@@ -25,10 +25,12 @@ export function requestNachoOpen() {
 export default function NachoAssistant() {
   const location = useLocation()
   const [open, setOpen] = useState(false)
+  const [minimized, setMinimized] = useState(false)
 
   useEffect(() => {
     const handleOpen = () => {
       setOpen(true)
+      setMinimized(false)
     }
     window.addEventListener(OPEN_EVENT, handleOpen)
     return () => window.removeEventListener(OPEN_EVENT, handleOpen)
@@ -53,34 +55,37 @@ export default function NachoAssistant() {
   return (
     <>
       {open && (
-        <div className="nacho-assistant-panel" role="dialog" aria-label="Conversación con Nacho">
+        <section className={`nacho-assistant-panel ${minimized ? 'nacho-assistant-panel--minimized' : ''}`} role="dialog" aria-label="Conversación con Nacho" aria-hidden={minimized}>
           {createElement('elevenlabs-convai', {
             'agent-id': AGENT_ID,
-            variant: 'full',
-            layout: 'page',
-            'mobile-fullscreen': 'true',
+            variant: 'expanded',
             dismissible: 'true',
             'action-text': 'Hablá con Nacho',
             'start-call-text': 'Empezar conversación',
             'end-call-text': 'Finalizar conversación',
             'expand-text': 'Abrir chat',
           })}
-        </div>
+        </section>
       )}
 
-      {!open && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="nacho-assistant-launcher group fixed bottom-5 right-5 z-[60] flex h-16 w-16 items-center justify-center rounded-full border-4 border-[#fff4d6] bg-[#f5a623] shadow-xl shadow-amber-900/25 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f5a623] sm:bottom-6 sm:right-6"
-          aria-label="Hablar con Nacho"
-          title="Hablá con Nacho"
-        >
-          <HardHat className="h-9 w-9 text-[#121324]" strokeWidth={2.5} aria-hidden="true" />
-          <span className="pointer-events-none absolute right-full mr-3 hidden whitespace-nowrap rounded-lg bg-[#121324] px-3 py-2 text-xs font-semibold text-white shadow-lg group-hover:block sm:block sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">Hablá con Nacho</span>
-          <MessageCircle className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#121324] p-1 text-white" size={22} aria-hidden="true" />
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={() => {
+          if (!open) {
+            setOpen(true)
+            setMinimized(false)
+            return
+          }
+          setMinimized((current) => !current)
+        }}
+        className="nacho-assistant-launcher group fixed bottom-5 right-5 z-[60] flex h-16 w-16 items-center justify-center rounded-full border-4 border-[#fff4d6] bg-[#f5a623] shadow-xl shadow-amber-900/25 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f5a623] sm:bottom-6 sm:right-6"
+        aria-label={!open ? 'Hablar con Nacho' : minimized ? 'Volver a la conversación con Nacho' : 'Minimizar Nacho'}
+        title={!open ? 'Hablá con Nacho' : minimized ? 'Volver a la conversación con Nacho' : 'Minimizar Nacho'}
+      >
+        <HardHat className="h-9 w-9 text-[#121324]" strokeWidth={2.5} aria-hidden="true" />
+        <span className="pointer-events-none absolute right-full mr-3 hidden whitespace-nowrap rounded-lg bg-[#121324] px-3 py-2 text-xs font-semibold text-white shadow-lg group-hover:block sm:block sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">{!open || minimized ? 'Hablá con Nacho' : 'Minimizar Nacho'}</span>
+        <MessageCircle className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#121324] p-1 text-white" size={22} aria-hidden="true" />
+      </button>
     </>
   )
 }
