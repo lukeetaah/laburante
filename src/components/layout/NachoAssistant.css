@@ -10,6 +10,7 @@
 
 .nacho-assistant-panel elevenlabs-convai {
   display: block;
+  min-height: 220px;
   width: 100%;
 }
 
