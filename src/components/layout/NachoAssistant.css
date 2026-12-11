@@ -4,19 +4,15 @@
   bottom: 6.75rem;
   z-index: 59;
   width: min(390px, calc(100vw - 2rem));
-  height: min(540px, calc(100dvh - 10rem));
-  min-height: 260px;
-  overflow: hidden;
-  border: 1px solid var(--color-laburante-border);
-  border-radius: 1.25rem;
-  background: var(--color-laburante-surface);
-  box-shadow: 0 24px 70px rgba(18, 19, 36, 0.26);
+  overflow: visible;
   animation: nacho-assistant-in 180ms ease-out both;
 }
 
 .nacho-assistant-panel--minimized {
   width: 1px;
   height: 1px;
+  min-height: 0;
+  max-height: 0;
   opacity: 0;
   pointer-events: none;
   overflow: hidden;
@@ -30,6 +26,98 @@
 
 .nacho-assistant-launcher {
   animation: nacho-helmet-in 500ms 200ms ease-out both;
+}
+
+.nacho-auth-prompt {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 6.75rem;
+  z-index: 61;
+  width: min(360px, calc(100vw - 2rem));
+  padding: 1rem;
+  border: 1px solid rgba(18, 19, 36, 0.1);
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 18px 45px rgba(18, 19, 36, 0.2);
+  animation: nacho-assistant-in 180ms ease-out both;
+}
+
+.nacho-auth-prompt__header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.nacho-auth-prompt__icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: 0.75rem;
+  background: #f5a623;
+  color: #121324;
+}
+
+.nacho-auth-prompt h2 {
+  margin: 0;
+  color: #121324;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.nacho-auth-prompt p {
+  margin: 0.3rem 0 0;
+  color: #5b6078;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.nacho-auth-prompt__actions {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.nacho-auth-prompt__primary,
+.nacho-auth-prompt__secondary {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.nacho-auth-prompt__primary {
+  background: #121324;
+  color: #fff;
+}
+
+.nacho-auth-prompt__secondary {
+  border: 1px solid rgba(18, 19, 36, 0.14);
+  color: #121324;
+}
+
+.nacho-auth-prompt__primary:hover,
+.nacho-auth-prompt__secondary:hover {
+  filter: brightness(0.97);
+}
+
+.nacho-auth-prompt__dismiss {
+  display: block;
+  margin: 0.7rem auto 0;
+  border: 0;
+  background: transparent;
+  color: #6b7088;
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
 }
 
 @keyframes nacho-assistant-in {
@@ -47,21 +135,18 @@
     right: 0.75rem;
     bottom: 5.75rem;
     width: calc(100vw - 1.5rem);
-    height: min(540px, calc(100dvh - 7rem));
-    min-height: 300px;
+  }
+
+  .nacho-auth-prompt {
+    right: 0.75rem;
+    bottom: 5.75rem;
+    width: calc(100vw - 1.5rem);
   }
 
   .nacho-assistant-launcher {
     bottom: 1rem;
     right: 1rem;
   }
-}
-
-.nacho-assistant-panel--minimized {
-  width: 1px;
-  height: 1px;
-  min-height: 0;
-  max-height: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

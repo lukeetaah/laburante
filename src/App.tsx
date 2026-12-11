@@ -19,7 +19,6 @@ import HowItWorks from '@/pages/HowItWorks'
 import OrdersDashboard from '@/pages/OrdersDashboard'
 import NotFound from '@/pages/NotFound'
 import Support from '@/pages/Support'
-import NachoPage from '@/pages/NachoPage'
 import Companies from '@/pages/Companies'
 import CompanyWorkspace from '@/pages/CompanyWorkspace'
 import CardConfigPage from '@/pages/CardConfigPage'
@@ -56,7 +55,6 @@ export default function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Home />} />
-          <Route path="nacho" element={<NachoPage />} />
           <Route path="buscar" element={<Search />} />
           <Route path="empresas" element={<Companies />} />
           <Route path="empresa" element={<CompanyWorkspace />} />
