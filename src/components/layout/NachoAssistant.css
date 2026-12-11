@@ -1,16 +1,19 @@
 .nacho-assistant-panel {
   position: fixed;
-  right: 1.25rem;
-  bottom: 6.75rem;
+  right: 1.5rem;
+  bottom: 6.5rem;
   z-index: 59;
-  width: min(390px, calc(100vw - 2rem));
+  width: min(420px, calc(100vw - 3rem));
+  height: min(680px, calc(100dvh - 8rem));
+  min-height: 420px;
   overflow: visible;
   animation: nacho-assistant-in 180ms ease-out both;
 }
 
 .nacho-assistant-panel elevenlabs-convai {
   display: block;
-  min-height: 220px;
+  height: 100%;
+  min-height: 0;
   width: 100%;
 }
 
@@ -33,6 +36,8 @@
     right: 0.75rem;
     bottom: 5.75rem;
     width: calc(100vw - 1.5rem);
+    height: min(680px, calc(100dvh - 7rem));
+    min-height: 360px;
   }
 
   .nacho-assistant-launcher {
