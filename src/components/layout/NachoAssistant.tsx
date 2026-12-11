@@ -57,6 +57,8 @@ export default function NachoAssistant() {
           {createElement('elevenlabs-convai', {
             'agent-id': AGENT_ID,
             variant: 'full',
+            layout: 'page',
+            'mobile-fullscreen': 'true',
             dismissible: 'true',
             'action-text': 'Hablá con Nacho',
             'start-call-text': 'Empezar conversación',
