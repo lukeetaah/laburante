@@ -71,6 +71,8 @@ export default function NachoAssistant() {
         <section className={`nacho-assistant-panel ${minimized ? 'nacho-assistant-panel--minimized' : ''}`} role="dialog" aria-label="Conversación con Nacho" aria-hidden={minimized}>
           {createElement('elevenlabs-convai', {
             'agent-id': AGENT_ID,
+            variant: 'expanded',
+            'show-resize-button': 'false',
             dismissible: 'true',
             'action-text': 'Hablá con Nacho',
             'start-call-text': 'Empezar conversación',
