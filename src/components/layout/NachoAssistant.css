@@ -25,6 +25,8 @@
   height: 100%;
   min-height: 0;
   width: 100%;
+  --elevenlabs-convai-widget-width: 100%;
+  --elevenlabs-convai-widget-height: 100%;
 }
 
 .nacho-assistant-launcher {
@@ -133,13 +135,24 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .nacho-assistant-panel {
-    right: 0.75rem;
-    bottom: 5.75rem;
-    width: calc(100vw - 1.5rem);
-    height: min(540px, calc(100dvh - 7rem));
-    min-height: 300px;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    min-height: 0;
+    overflow: visible;
+    animation: none;
+  }
+
+  .nacho-assistant-panel elevenlabs-convai {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    min-height: 0;
+    --elevenlabs-convai-widget-width: 100vw;
+    --elevenlabs-convai-widget-height: 100dvh;
   }
 
   .nacho-auth-prompt {

@@ -30,6 +30,15 @@ export default function NachoAssistant() {
   const [minimized, setMinimized] = useState(false)
   const [widgetReady, setWidgetReady] = useState(false)
   const [authPromptOpen, setAuthPromptOpen] = useState(false)
+  const [isMobile, setIsMobile] = useState(false)
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(max-width: 640px)')
+    const syncViewport = () => setIsMobile(mediaQuery.matches)
+    syncViewport()
+    mediaQuery.addEventListener?.('change', syncViewport)
+    return () => mediaQuery.removeEventListener?.('change', syncViewport)
+  }, [])
 
   useEffect(() => {
     if (!open || !user) return
@@ -71,7 +80,9 @@ export default function NachoAssistant() {
         <section className={`nacho-assistant-panel ${minimized ? 'nacho-assistant-panel--minimized' : ''}`} role="dialog" aria-label="Conversación con Nacho" aria-hidden={minimized}>
           {createElement('elevenlabs-convai', {
             'agent-id': AGENT_ID,
-            variant: 'expanded',
+            variant: isMobile ? 'expandable' : 'full',
+            'default-size': 'expanded',
+            'use-rtc': 'true',
             'show-resize-button': 'false',
             dismissible: 'true',
             'action-text': 'Hablá con Nacho',

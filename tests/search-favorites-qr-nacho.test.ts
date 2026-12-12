@@ -26,6 +26,8 @@ test('Nacho usa un único agente y una única carga del script global', async ()
   assert.match(source, /setAuthPromptOpen\(true\)/)
   assert.match(source, /loginHref/)
   assert.match(source, /registerHref/)
+  assert.match(source, /'use-rtc': 'true'/)
+  assert.match(source, /variant: isMobile \? 'expandable' : 'full'/)
   assert.match(source, /setOpen\(false\)/)
 })
 
