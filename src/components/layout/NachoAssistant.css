@@ -136,23 +136,30 @@
 }
 
 @media (max-width: 640px) {
-  .nacho-assistant-panel {
+  .nacho-assistant-panel--mobile {
     inset: 0;
     width: 100vw;
     height: 100dvh;
-    min-height: 0;
+    min-height: 100svh;
     overflow: visible;
     animation: none;
   }
 
-  .nacho-assistant-panel elevenlabs-convai {
+  .nacho-assistant-panel--mobile elevenlabs-convai {
     position: fixed;
     inset: 0;
     width: 100vw;
     height: 100dvh;
-    min-height: 0;
+    min-height: 100svh;
     --elevenlabs-convai-widget-width: 100vw;
     --elevenlabs-convai-widget-height: 100dvh;
+  }
+
+  .nacho-assistant-launcher {
+    position: fixed !important;
+    right: max(1rem, env(safe-area-inset-right)) !important;
+    bottom: max(1rem, env(safe-area-inset-bottom)) !important;
+    z-index: 2147483000 !important;
   }
 
   .nacho-auth-prompt {

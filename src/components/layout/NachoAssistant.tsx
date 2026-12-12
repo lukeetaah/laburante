@@ -30,7 +30,9 @@ export default function NachoAssistant() {
   const [minimized, setMinimized] = useState(false)
   const [widgetReady, setWidgetReady] = useState(false)
   const [authPromptOpen, setAuthPromptOpen] = useState(false)
-  const [isMobile, setIsMobile] = useState(false)
+  const [isMobile, setIsMobile] = useState(() => (
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
+  ))
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(max-width: 640px)')
@@ -77,10 +79,11 @@ export default function NachoAssistant() {
   return (
     <>
       {open && Boolean(user) && widgetReady && (
-        <section className={`nacho-assistant-panel ${minimized ? 'nacho-assistant-panel--minimized' : ''}`} role="dialog" aria-label="Conversación con Nacho" aria-hidden={minimized}>
+        <section className={`nacho-assistant-panel ${isMobile ? 'nacho-assistant-panel--mobile' : ''} ${minimized ? 'nacho-assistant-panel--minimized' : ''}`} role="dialog" aria-label="Conversación con Nacho" aria-hidden={minimized}>
           {createElement('elevenlabs-convai', {
             'agent-id': AGENT_ID,
-            variant: isMobile ? 'expandable' : 'full',
+            variant: 'full',
+            ...(isMobile ? { layout: 'page' } : {}),
             'default-size': 'expanded',
             'use-rtc': 'true',
             'show-resize-button': 'false',
