@@ -85,7 +85,6 @@ export default function NachoAssistant() {
             variant: 'full',
             ...(isMobile ? { layout: 'page' } : {}),
             'default-size': 'expanded',
-            'use-rtc': 'true',
             'show-resize-button': 'false',
             dismissible: 'true',
             'action-text': 'Hablá con Nacho',
